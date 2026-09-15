@@ -195,6 +195,12 @@ def test_worker_mode_refuses_done_and_cancelled(monkeypatch):
         run(mcp_mod.task_assistant_update_task(mcp_mod.UpdateTaskInput(task_id=created["id"], status="blocked")))
     )
     assert blocked["status"] == "blocked"
+    refused = run(mcp_mod.task_assistant_finish_task(mcp_mod.FinishTaskInput(
+        task_id=created["id"], report="Blocked work must not be silently reopened by the worker."
+    )))
+    assert "Conflict" in refused
+    run(mcp_mod.task_assistant_create_task(mcp_mod.CreateTaskInput(title="claimable", assignee="codex")))
+    created = json.loads(run(mcp_mod.task_assistant_claim_task(mcp_mod.EmptyInput())))
     finished = json.loads(
         run(
             mcp_mod.task_assistant_finish_task(

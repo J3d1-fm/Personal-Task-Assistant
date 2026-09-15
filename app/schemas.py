@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 from enum import StrEnum
+from typing import Literal
 from urllib.parse import urlparse
 
 from pydantic import BaseModel, Field, field_validator
@@ -56,6 +57,17 @@ class TaskUpdate(BaseModel):
     reminder_at: datetime | None = None
     reminder_last_sent_at: datetime | None = None
     last_shown_at: datetime | None = None
+
+
+class AgentWorkReport(BaseModel):
+    model_config = {"extra": "forbid"}
+    report: str = Field(min_length=30, max_length=4000)
+    status: Literal["waiting_review", "blocked"] = "waiting_review"
+
+    @field_validator("report", mode="before")
+    @classmethod
+    def strip_report(cls, value):
+        return value.strip() if isinstance(value, str) else value
 
 
 class TaskRead(TaskBase):

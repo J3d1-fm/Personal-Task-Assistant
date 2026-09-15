@@ -1,3 +1,19 @@
+Version 0.18.0 — 2026-09-15
+Atomic work-report endpoint: app/schemas.py AgentWorkReport;
+app/main.py POST /api/agent/tasks/{task_id}/report;
+app/store.py report_task in SQLite (conditional SQL append) and Firestore
+(transactional append). Report commits only for codex + in_progress. Concurrent
+human notes are retained; done/cancelled/reassignment and duplicate reports
+return 409. No schema changes. MCP finish uses the endpoint directly rather
+than GET plus unconditional description/status PATCH. Agent identity/leases
+remain outside this canonical contract; workers report only their own claims.
+OpenAPI now returns the actual app version. Runtime state/digests excluded from
+source uploads. Validation: ruff clean, pytest 207 passed; deterministic real-stdio MCP eval
+10/10 answers and claim -> report -> waiting_review passed on isolated SQLite.
+Independent reviewer reran 26 server/MCP tests and 9 integration-client tests: PASS.
+Firestore transaction behavior has unit coverage; live concurrency was not induced.
+Rollback: deploy the previous Cloud Run revision; no DB rollback needed.
+
 Personal Task Assistant Technical Documentation
 
 Version: 0.17.1

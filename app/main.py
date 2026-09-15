@@ -20,6 +20,7 @@ from app.models import TaskAssignee, TaskStatus
 from app.schemas import (
     AgentQueueRead,
     AgentQueueSummary,
+    AgentWorkReport,
     ContextIngest,
     ContextIngestResult,
     IngestionCheckRequest,
@@ -40,7 +41,7 @@ from app.schemas import (
     TriageCard,
     TriageResolution,
 )
-from app.store import DuplicateExternalIdError, get_task_store
+from app.store import DuplicateExternalIdError, TaskReportConflictError, get_task_store
 
 settings = get_settings()
 settings.validate_runtime_config()
@@ -53,7 +54,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     yield
 
 
-app = FastAPI(title=settings.app_name, lifespan=lifespan)
+app = FastAPI(title=settings.app_name, version=settings.app_version, lifespan=lifespan)
 app.add_middleware(
     SessionMiddleware,
     secret_key=settings.session_secret_key,
@@ -232,6 +233,22 @@ def update_task(
     if task is None:
         raise HTTPException(status_code=404, detail="Task not found")
     background_tasks.add_task(record_task_event, choose_update_action(task, previous), task, previous=previous)
+    return task
+
+
+@app.post("/api/agent/tasks/{task_id}/report", response_model=TaskRead, dependencies=[Depends(require_api_key_or_user)])
+def report_agent_task(
+    task_id: int, payload: AgentWorkReport, background_tasks: BackgroundTasks, db: Session = Depends(get_db),
+) -> TaskRead:
+    store = get_task_store(db)
+    previous = store.get_task(task_id)
+    try:
+        task = store.report_task(task_id, payload)
+    except TaskReportConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if task is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    background_tasks.add_task(record_task_event, "updated", task, previous=previous, note="agent_work_report")
     return task
 
 

@@ -4,13 +4,13 @@ from typing import Protocol
 
 from google.api_core import exceptions as google_exceptions
 from google.cloud import firestore
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.models import Task, TaskStatus, utc_now
-from app.schemas import TaskCreate, TaskRead, TaskUpdate
+from app.schemas import AgentWorkReport, TaskCreate, TaskRead, TaskUpdate
 
 DEFAULT_DUE_DAYS_BY_PRIORITY = {
     1: 1,
@@ -19,6 +19,15 @@ DEFAULT_DUE_DAYS_BY_PRIORITY = {
     4: 14,
     5: 30,
 }
+
+
+class TaskReportConflictError(Exception):
+    pass
+
+
+def work_report_note(report: str) -> str:
+    stamp = utc_now().strftime("%Y-%m-%d %H:%M")
+    return f"\n\n— {stamp} (work): {report}"
 
 
 class DuplicateExternalIdError(Exception):
@@ -51,6 +60,9 @@ class TaskStore(Protocol):
         ...
 
     def update_task(self, task_id: int, payload: TaskUpdate) -> TaskRead | None:
+        ...
+
+    def report_task(self, task_id: int, payload: AgentWorkReport) -> TaskRead | None:
         ...
 
     def try_claim(self, task_id: int) -> TaskRead | None:
@@ -145,6 +157,24 @@ class SqliteTaskStore:
             raise
         self.db.refresh(task)
         return task_to_read(task)
+
+    def report_task(self, task_id: int, payload: AgentWorkReport) -> TaskRead | None:
+        # Append to the current value in the same conditional SQL statement.
+        result = self.db.execute(
+            update(Task)
+            .where(Task.id == task_id, Task.status == TaskStatus.in_progress, Task.assignee == "codex")
+            .values(description=func.coalesce(Task.description, "") + work_report_note(payload.report),
+                    status=TaskStatus(payload.status), completed_at=None, updated_at=utc_now())
+            .execution_options(synchronize_session=False)
+        )
+        if result.rowcount != 1:
+            self.db.rollback()
+            if self.get_task(task_id) is None:
+                return None
+            raise TaskReportConflictError("Task must still be assigned to codex and in_progress; reread it before acting.")
+        self.db.commit()
+        self.db.expire_all()
+        return self.get_task(task_id)
 
     def try_claim(self, task_id: int) -> TaskRead | None:
         result = self.db.execute(
@@ -372,6 +402,27 @@ class FirestoreTaskStore:
         if not refreshed.exists:
             return None
         return self._doc_to_task(refreshed)
+
+    def report_task(self, task_id: int, payload: AgentWorkReport) -> TaskRead | None:
+        ref = self.collection.document(str(task_id))
+
+        @firestore.transactional
+        def report(transaction: firestore.Transaction) -> TaskRead | None:
+            snapshot = ref.get(transaction=transaction)
+            if not snapshot.exists:
+                return None
+            data = snapshot.to_dict() or {}
+            if data.get("status") != "in_progress" or data.get("assignee") != "codex":
+                raise TaskReportConflictError("Task must still be assigned to codex and in_progress; reread it before acting.")
+            changes = {
+                "description": (data.get("description") or "") + work_report_note(payload.report),
+                "status": payload.status, "completed_at": None, "updated_at": utc_now(),
+            }
+            transaction.update(ref, changes)
+            data.update(changes)
+            return TaskRead.model_validate(data)
+
+        return report(self.client.transaction())
 
     def try_claim(self, task_id: int) -> TaskRead | None:
         ref = self.collection.document(str(task_id))

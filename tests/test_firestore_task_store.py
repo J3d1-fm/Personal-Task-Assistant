@@ -174,3 +174,34 @@ def test_firestore_update_detects_legacy_task_without_reservation(monkeypatch):
         store.update_task(second.id, TaskUpdate(external_id="external:legacy"))
     assert store.get_task(legacy.id).external_id == "external:legacy"
     assert store.get_task(second.id).external_id == "external:second"
+
+
+def test_firestore_report_preserves_human_note_added_before_transaction(monkeypatch):
+    from app.schemas import AgentWorkReport
+    store, client = _firestore_store(monkeypatch)
+    task = store.create_task(TaskCreate(title="Report", assignee="codex", status="in_progress", description="Original"))
+
+    def add_note():
+        client.collections["tasks"].documents[str(task.id)]["description"] = "Original\nHuman note"
+
+    client.before_transaction = add_note
+    result = store.report_task(task.id, AgentWorkReport(report="WHAT: completed the task. HOW: verified locally. VERIFY: inspect the result."))
+    assert result.status == "waiting_review"
+    assert "Human note" in result.description
+    with pytest.raises(store_module.TaskReportConflictError):
+        store.report_task(task.id, AgentWorkReport(report="Duplicate result must not get appended a second time."))
+
+
+def test_firestore_report_refuses_concurrent_human_close(monkeypatch):
+    from app.schemas import AgentWorkReport
+    store, client = _firestore_store(monkeypatch)
+    task = store.create_task(TaskCreate(title="Report", assignee="codex", status="in_progress"))
+
+    def close():
+        client.collections["tasks"].documents[str(task.id)].update(status="done", description="Human accepted")
+
+    client.before_transaction = close
+    with pytest.raises(store_module.TaskReportConflictError):
+        store.report_task(task.id, AgentWorkReport(report="Report should never reopen the already closed task."))
+    assert store.get_task(task.id).status == "done"
+    assert store.get_task(task.id).description == "Human accepted"

@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import datetime, timezone
+from datetime import datetime
 from enum import Enum
 
 import httpx
@@ -477,12 +477,17 @@ async def task_assistant_claim_task(params: EmptyInput) -> str:
         "title": "Finish Task (Send to Review)",
         "readOnlyHint": False,
         "destructiveHint": False,
-        "idempotentHint": True,
+        "idempotentHint": False,
         "openWorldHint": True,
     },
 )
 async def task_assistant_finish_task(params: FinishTaskInput) -> str:
     """Hand finished agent work back to the human with a mandatory report.
+
+    Requires a task still assigned to codex and in_progress. The server
+    appends atomically to the latest description. A changed owner/status or
+    duplicate report returns a conflict; reread the task instead of retrying
+    or reopening it. The operation is not idempotent.
 
     This is the normal end of the claim -> work -> review loop: the task moves
     to waiting_review and the report is appended to its description as a dated
@@ -502,18 +507,10 @@ async def task_assistant_finish_task(params: FinishTaskInput) -> str:
         str: JSON of the updated task with status "waiting_review" and the
         report appended to its description.
     """
-    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
-    note = f"— {stamp} (work): {params.report}"
     try:
-        task = await _request("GET", f"/api/tasks/{params.task_id}")
-        description = str(task.get("description") or "").rstrip()
         updated = await _request(
-            "PATCH",
-            f"/api/tasks/{params.task_id}",
-            body={
-                "status": "waiting_review",
-                "description": f"{description}\n\n{note}" if description else note,
-            },
+            "POST", f"/api/agent/tasks/{params.task_id}/report",
+            body={"status": "waiting_review", "report": params.report},
         )
     except Exception as exc:
         return _error_text(exc)

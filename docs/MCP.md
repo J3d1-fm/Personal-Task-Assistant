@@ -102,3 +102,11 @@ With the app running locally, ask the connected agent something like:
 - Claiming and finishing tasks are write operations; the human review loop
   (`waiting_review`) keeps a person in control of closing work.
 - The server only talks to `TASK_TRACKER_URL`; it makes no other network calls.
+
+## Atomic finish (0.18.0)
+
+`task_assistant_finish_task` uses the server's atomic report endpoint. The task
+must still be `codex` + `in_progress`. Concurrent notes are retained, and a human
+close/reassignment or repeated finish returns a conflict. Read the task before
+deciding the next action; do not reopen it to force completion. This tool is not
+idempotent. Inputs and the successful response shape remain unchanged.

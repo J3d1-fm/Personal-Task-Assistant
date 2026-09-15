@@ -1,5 +1,25 @@
 Personal Task Assistant Changelog
 
+Version 0.18.0 - 2026-09-15
+
+Atomic agent work reports:
+- Added authenticated POST /api/agent/tasks/{task_id}/report with a mandatory
+  30-4000 character report and waiting_review/blocked outcomes. The server
+  appends a dated (work) note to the current description and changes status
+  atomically; it refuses a task no longer owned by codex or in_progress.
+- Implemented the report as a conditional SQL append in SQLite and a Firestore
+  transaction. Concurrent human notes are preserved; a human close/reassign
+  wins over a stale agent report. Duplicate submissions return HTTP 409.
+- Routed task_assistant_finish_task through this endpoint and corrected its
+  idempotent annotation. Finish no longer reopens blocked or completed tasks;
+  agents must reread conflicts instead of resetting state or blindly retrying.
+- Exposed the actual application version in OpenAPI for integration checks.
+- Excluded local watch/adapter/triage state and digest logs from build uploads.
+- Added regression coverage for the claim/report lifecycle, duplicate reports,
+  concurrent human closure and notes, auth, validation, and both store backends.
+- No database schema migration is required; existing fields and auth are reused.
+- Bumped the app version from 0.17.1 to 0.18.0.
+
 Version 0.17.1 - 2026-09-04
 
 Dependency security maintenance:

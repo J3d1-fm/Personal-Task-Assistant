@@ -340,3 +340,23 @@ Task status values are `backlog`, `in_progress`, `waiting_review`, `blocked`, `d
 curl -X DELETE "$TASK_TRACKER_URL/api/tasks/1" \
   -H "Authorization: Bearer $TASK_TRACKER_API_KEY"
 ```
+
+## Atomic agent work report (0.18.0)
+
+After a successful `POST /api/agent/claim`, submit
+`POST /api/agent/tasks/{task_id}/report` with
+`{"report":"WHAT / HOW / VERIFY / REMAINS (30-4000 characters)","status":"waiting_review"}`.
+`blocked` is the only other permitted outcome. Auth is the same as other API
+routes. The response is the full updated task. The server appends to the latest
+stored description and changes status atomically in SQLite and Firestore.
+
+Only a task still assigned to `codex` and `in_progress` can accept a report.
+A human close/reassignment or duplicate submission returns HTTP 409; a missing
+card returns 404 `Task not found`; invalid report/status returns 422. Reread on
+conflict; never reset status or blindly retry. A timeout leaves the outcome
+unknown until readback. The endpoint does not grant a per-agent ownership token:
+workers must report only the task they acquired through the atomic claim.
+
+This is the main project's report contract. It does not accept the separate
+legacy parallel-agent branch's agent_id/run_id payload, and does not introduce
+`/api/agent/parallel/claim`.

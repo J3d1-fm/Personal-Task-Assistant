@@ -12,3 +12,11 @@ docs/
 README.md
 deploy/
 scripts/
+
+# Local operational state is not deployment source.
+automation/logs/
+automation/.watch_state.json
+.adapter_state/
+.triage/
+evals/*.db
+tests/

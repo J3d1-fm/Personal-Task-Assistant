@@ -321,3 +321,10 @@ TASK_STORE=firestore
 ## License
 
 MIT. See `LICENSE`.
+
+### Reliable agent hand-off (0.18.0)
+
+The worker loop is atomic claim → actual work → atomic report to human review.
+`POST /api/agent/tasks/{task_id}/report` preserves concurrent notes and refuses
+to reopen a task the human already closed. See [API](docs/API.md) and
+[MCP](docs/MCP.md) for the contract and conflict handling.
