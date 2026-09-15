@@ -13,6 +13,15 @@ Validation: Ruff passed; full pytest 228 passed (one existing TestClient
 deprecation warning). Independent review: PASS, 81 targeted tests passed.
 A real synthetic Claude classification with built-in and MCP tools disabled
 passed. No remote CI was run for this scoped local adapter change.
+Local activation verification: the adapter was restarted on commit 581f16a.
+Telegram UI saved/reopened an explicit 100-chat recipient list, with no broad
+chat categories selected. Independent getBusinessConnection readback confirmed
+enabled=true, owner match, rights={} and can_reply=false. State permissions
+were verified as 0600/0700. The roster remains private local state.
+No new messages had arrived at final review: real intake and card delivery
+remain unverified. Recipient lists are static and do not follow folder changes.
+Follow-up: make analysis watermark advancement resilient to ledger/card
+delivery failure, with deduplication; the read-only connection is already active.
 Rollback: restore adapters/telegram_business.py from local commit 7981838 and
 restart com.taskassistant.telegram, or disconnect the bot in Telegram settings.
 
