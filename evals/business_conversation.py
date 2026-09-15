@@ -129,6 +129,68 @@ CASES = [
         "title_term": "лог",
         "title_absent": "код",
     },
+    {
+        "name": "cautious_yes_is_a_decision",
+        "new": [
+            message(1, "Пробуем размещение у автора?"),
+            message(2, "Можем попробовать, но не уверен, что окупится", True),
+            message(3, "Да, понимаю, только тест покажет, займусь этим"),
+        ],
+        "count": 0,
+        "new_count": 0,
+    },
+    {
+        "name": "discount_wish_is_not_owner_negotiation",
+        "new": [
+            message(1, "Берём этот формат?"),
+            message(2, "Можно попробовать. Чуть дешевле бы))", True),
+            message(3, "Понимаю, узнаю условия"),
+        ],
+        "count": 0,
+        "new_count": 0,
+    },
+    {
+        "name": "conditional_yes_leaves_counterpart_action",
+        "new": [
+            message(1, "Бронируем этот вариант?"),
+            message(2, "Если дадут скидку, берите", True),
+            message(3, "Хорошо, договорюсь с ними"),
+        ],
+        "count": 0,
+        "new_count": 0,
+    },
+    {
+        "name": "explicitly_undecided_remains_open",
+        "new": [message(1, "Берём этот вариант?"), message(2, "Я пока не решил, отвечу завтра", True)],
+        "count": 1,
+        "new_count": 1,
+    },
+    {
+        "name": "owner_promises_negotiation",
+        "new": [message(1, "Берём этот вариант?"), message(2, "Да. Сам позвоню им завтра и договорюсь о скидке", True)],
+        "count": 1,
+        "new_count": 1,
+        "title_absent": "решить",
+    },
+    {
+        "name": "new_explicit_owner_confirmation",
+        "context": [message(1, "Можно попробовать", True)],
+        "new": [
+            message(2, "Получил финальные условия. Подтверди, пожалуйста, до вечера — без твоего ответа не бронирую")
+        ],
+        "count": 1,
+        "new_count": 1,
+    },
+    {
+        "name": "pending_decision_resolved_by_cautious_yes",
+        "context": [message(1, "Пробуем новый формат?")],
+        "prior": [{"source_message_id": 1, "title": "Решить по тесту нового формата", "status": "pending"}],
+        "new": [message(2, "Давай попробуем, хотя эффекта не обещаю", True), message(3, "Ок, договариваюсь")],
+        "count": 1,
+        "new_count": 0,
+        "related": 1,
+        "resolved": True,
+    },
 ]
 
 
@@ -154,10 +216,33 @@ def main():
         )
         raw = b._run_claude(config, prompt)
         candidates = b.parse_candidates(raw or "", {x["id"] for x in case["new"]})
+        review_outputs = []
+
+        def review(config, prompt, outputs=review_outputs):
+            result = b._run_claude(config, prompt)
+            outputs.append(result)
+            return result
+
+        reviews = b._review_open_candidates(
+            config,
+            case.get("context", []) + case["new"],
+            case.get("prior", []),
+            candidates,
+            run_review=review,
+        )
+        reviewed = []
+        for candidate in candidates:
+            if (reviews or {}).get(candidate["source_message_id"]) == "discard":
+                if candidate.get("existing_source_message_id") is None:
+                    continue
+                candidate = {**candidate, "state": "cancelled", "remaining_action": ""}
+            reviewed.append(candidate)
+        candidates = reviewed
         new_count = sum(x.get("existing_source_message_id") is None and x.get("state") == "open" for x in candidates)
         items = b._candidate_items(raw or "")
         ok = (
-            items is not None
+            reviews is not None
+            and items is not None
             and all(b._valid_candidate_shape(x, {m["id"] for m in case["new"]}) for x in items)
             and new_count == case["new_count"]
         )
@@ -169,6 +254,8 @@ def main():
             ok = ok and all(x.get("existing_source_message_id") == case["related"] for x in candidates)
         if "state" in case:
             ok = ok and all(x.get("state") == case["state"] for x in candidates)
+        if case.get("resolved"):
+            ok = ok and all(x.get("state") != "open" for x in candidates)
         titles = " ".join(x["title"] for x in candidates).lower()
         if "title_term" in case:
             ok = ok and case["title_term"] in titles
@@ -184,6 +271,8 @@ def main():
                     "count": len(candidates),
                     "new_count": new_count,
                     "candidates": candidates,
+                    "reviews": reviews,
+                    "review_outputs": review_outputs,
                 },
                 ensure_ascii=False,
             ),

@@ -241,3 +241,12 @@ later does not. Partial answers leave only the missing action. A later completed
 pending request withdraws its card and buttons in the owner's bot chat. Retirement
 is persisted before network writes; stale buttons cannot create a task during a
 failed edit. Accepted tracker tasks still need the owner's status decision.
+
+In 0.18.4, each batch containing open proposals receives one separate no-tool
+Claude review before any candidate delivery. It verifies an outstanding action
+owned by the user against the conversation. Cautious agreement and uncertainty
+about success do not automatically require another decision; wishes about terms
+are not personal commitments to negotiate. Explicit deferred decisions and
+promised owner actions remain open. Incomplete reviews retain the window for
+retry; empty/resolved batches incur no second call. Retries currently repeat both
+passes. This reduces false positives but remains model-based interpretation.

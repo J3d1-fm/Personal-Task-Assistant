@@ -1,3 +1,22 @@
+Version 0.18.4 — 2026-09-15
+Candidate delivery requires two separate no-tool Claude invocations when the
+extractor proposes open actions. One review handles the whole positive batch;
+empty/resolved extraction calls no reviewer. It checks actual owner obligations,
+not the formality/certainty of decisions or the success of future cooperation.
+Keep/discard output must cover all current candidate IDs once and cite at least
+one supplied transcript message. A template fixes current IDs so an existing
+intent anchor cannot replace the new clarification's ID. Invalid output retains
+the window with the existing backoff. A retry currently re-runs both stages.
+Discarded pending cards use persisted retirement; new false positives are not
+sent, and accepted tasks cannot be auto-closed. Both invocations use the same
+configured Claude, no built-in/MCP tools, isolated cwd and closed stdin.
+Validation: full pytest274 and Ruff PASS. Initial semantic run19/20; current-ID
+template fixed the guarded clarification mismatch; targeted4/4 then passed.
+Private replay: original false card rejected twice and full pipeline emitted none.
+Detailed results: .local_state/decision-context-20260915/RESULT.txt.
+Local-only release; hosted API unchanged; no remote CI. Rollback is43f1fa5
+plus a supervised local adapter restart, preserving offsets and state. No migration.
+
 Version 0.18.3 — 2026-09-15
 Completion-first conversation classification. Every model item now carries
 state=open/fulfilled/cancelled and remaining_action. Open items must name an

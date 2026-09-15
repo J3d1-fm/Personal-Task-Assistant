@@ -4,7 +4,7 @@ import json
 from copy import deepcopy
 
 import pytest
-from test_telegram_business import _business_config, _business_message, _config, _fresh_state
+from test_telegram_business import _allow_review, _business_config, _business_message, _config, _fresh_state
 from test_telegram_business import telegram_business as b
 
 _save_state = b.save_state
@@ -31,8 +31,14 @@ def _buffer(state, mid, text, out=False):
     )
 
 
-def _run(state, candidates):
-    return b._analyze_chat(_config(), state, "777", run_analysis=lambda *_: json.dumps({"candidates": candidates}))
+def _run(state, candidates, review=_allow_review):
+    return b._analyze_chat(
+        _config(),
+        state,
+        "777",
+        run_analysis=lambda *_: json.dumps({"candidates": candidates}),
+        run_review=review,
+    )
 
 
 @pytest.fixture
@@ -429,3 +435,88 @@ def test_only_identical_telegram_edit_is_retry_success(monkeypatch, description,
         ),
     )
     assert b._telegram_call(_config(), "editMessageText", {"chat_id": "99", "message_id": 123}) == expected
+
+
+def _review(anchor=1, decision="discard", evidence=None):
+    return {
+        "source_message_id": anchor,
+        "decision": decision,
+        "evidence_message_ids": evidence or [anchor],
+        "reason": "Owner already answered",
+    }
+
+
+def test_review_rejects_invented_remaining_action_before_delivery(calls):
+    state = _fresh_state()
+    _buffer(state, 1, "Пробуем новый формат?")
+    _buffer(state, 2, "Можно попробовать, не уверен в результате", True)
+    _buffer(state, 3, "Понимаю, только тест покажет")
+    result = _run(
+        state,
+        [_candidate(evidence=[1, 2, 3], title="Решить ещё раз")],
+        review=lambda *_: json.dumps({"reviews": [_review(evidence=[2, 3])]}),
+    )
+    assert not calls
+    assert result["candidates"] == 0
+    assert state["chats"]["777"]["analyzed_through"] == 3
+
+
+def test_review_rejection_withdraws_related_pending_card(calls):
+    state = _fresh_state()
+    _buffer(state, 1, "Пробуем новый формат?")
+    _run(state, [_candidate()])
+    _buffer(state, 2, "Можно попробовать", True)
+    _run(state, [_candidate(2, related=1)], review=lambda *_: json.dumps({"reviews": [_review(2)]}))
+    assert [method for method, _ in calls] == ["sendMessage", "editMessageText"]
+    assert not state["candidates"]
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        None,
+        "not json",
+        '{"reviews": []}',
+        json.dumps({"reviews": [_review(), _review()]}),
+        json.dumps({"reviews": [_review(987)]}),
+        json.dumps({"reviews": [_review(evidence=[987])]}),
+        json.dumps({"reviews": [{**_review(), "decision": "maybe"}]}),
+    ],
+)
+def test_incomplete_review_does_not_deliver_or_acknowledge_window(calls, response):
+    state = _fresh_state()
+    _buffer(state, 1, "Пришли договор")
+    _run(state, [_candidate()], review=lambda *_: response)
+    assert not calls
+    assert state["chats"]["777"]["analyzed_through"] == 0
+    _run(state, [_candidate()])
+    assert len(calls) == 1
+
+
+def test_one_review_per_positive_batch_keeps_independent_open_action(calls):
+    state = _fresh_state()
+    _buffer(state, 1, "Вопрос уже отвечен")
+    _buffer(state, 2, "Пришли договор")
+    reviews = []
+
+    def review(_config, prompt):
+        reviews.append(prompt)
+        return json.dumps({"reviews": [_review(), _review(2, "keep")]})
+
+    result = _run(state, [_candidate(), _candidate(2)], review=review)
+    assert result["candidates"] == 1
+    assert len(reviews) == 1
+    assert set(state["candidates"]) == {"777:2"}
+
+
+def test_empty_or_fulfilled_extraction_does_not_call_reviewer(calls):
+    state = _fresh_state()
+    _buffer(state, 1, "Вопрос уже отвечен")
+    _run(state, [], review=lambda *_: pytest.fail("No positive batch to review"))
+    _buffer(state, 2, "Другой вопрос тоже уже отвечен")
+    _run(
+        state,
+        [{**_candidate(2), "state": "fulfilled", "remaining_action": ""}],
+        review=lambda *_: pytest.fail("No open candidates to review"),
+    )
+    assert not calls

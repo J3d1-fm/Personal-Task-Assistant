@@ -64,6 +64,23 @@ def _fresh_state() -> dict:
     }
 
 
+def _allow_review(_config, prompt):
+    proposed = json.loads(prompt.split("PROPOSED CARDS (unverified model hypotheses):\n")[1].split("\nEND OF DATA.")[0])
+    return json.dumps(
+        {
+            "reviews": [
+                {
+                    "source_message_id": item["source_message_id"],
+                    "decision": "keep",
+                    "evidence_message_ids": [item["source_message_id"]],
+                    "reason": "Unanswered synthetic request",
+                }
+                for item in proposed
+            ]
+        }
+    )
+
+
 def _business_message(chat_id: int, message_id: int, text: str, *, sender_id: int | None = None) -> dict:
     return {
         "business_connection_id": "conn-1",
@@ -329,7 +346,7 @@ def test_tick_analyzes_and_sends_card(telegram_calls, tracker_calls):
         )
 
     now = state["chats"]["777"]["last_activity"]
-    counts = telegram_business.tick(config, state, now=now + 120, run_analysis=engine)
+    counts = telegram_business.tick(config, state, now=now + 120, run_analysis=engine, run_review=_allow_review)
     assert counts["candidates"] == 1
     assert counts["items_checked"] == 1
     assert len(prompts) == 1
@@ -374,7 +391,7 @@ def test_tick_suppressed_by_ledger(telegram_calls, tracker_calls):
         )
 
     now = state["chats"]["777"]["last_activity"]
-    counts = telegram_business.tick(config, state, now=now + 120, run_analysis=engine)
+    counts = telegram_business.tick(config, state, now=now + 120, run_analysis=engine, run_review=_allow_review)
     assert counts == {"items_checked": 1, "candidates": 0, "suppressed": 1}
     assert state["candidates"] == {}
     assert state["chats"]["777"]["suggested"] == [1]

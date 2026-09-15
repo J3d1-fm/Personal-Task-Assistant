@@ -1,5 +1,24 @@
 Personal Task Assistant Changelog
 
+Version 0.18.4 - 2026-09-15
+
+Review actual owner obligations before proposing cards:
+- Distinguished cautious agreement from uncertainty about the outcome. A wish
+  for better terms or a counterpart's next step no longer implies the owner
+  must decide again or personally negotiate without such a request/commitment.
+- Added one independent no-tool Claude review of each positive candidate batch
+  against the complete supplied conversation. Empty/resolved batches skip it.
+- Required a keep/discard verdict and actual supporting message IDs per candidate.
+  Missing, mismatched or malformed verdicts retain the window and deliver nothing.
+- Applied discarded suggestions through existing durable retirement; accepted
+  tracker tasks and Business read-only permissions remain unchanged.
+- Echoed current candidate IDs in the review response template to distinguish
+  a new clarification from its earlier intent anchor.
+- Extended the real semantic evaluation to both stages and twenty scenarios,
+  including cautious/conditional agreement, undecided owners and explicit commitments.
+- Bumped local adapter version from 0.18.3 to 0.18.4; no new service/dependency,
+  hosted API change, database migration or permission expansion.
+
 Version 0.18.3 - 2026-09-15
 
 Already fulfilled conversation requests:
