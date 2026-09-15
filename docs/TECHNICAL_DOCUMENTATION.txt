@@ -1,3 +1,30 @@
+Version 0.18.2 — 2026-09-15
+Conversation intent repair. telegram_business.py now preserves reply metadata,
+groups supporting source_message_ids and passes bounded recent intent summaries
+to the no-tool classifier. existing_source_message_id names a prior intent in
+the same chat; unknown references keep the window pending. Code also matches
+overlapping evidence so a retry cannot create a duplicate by changing anchor.
+Pending clarifications edit one owner-notify card; accepted/ignored/seen intents
+suppress acknowledgements. No automatic modification of accepted tracker tasks.
+Quiet defaults: 600 seconds, max wait3600 with minimum120 seconds quiet;
+context30, buffer80, intent history30. Explicit environment overrides still win.
+Card budget applies to deliveries, never acknowledges overflow as processed.
+Malformed/invalid-reference responses and delivery/read failures keep the
+watermark and retry after 30..600 seconds. Confirmations match card message ID,
+visible text and revision hash embedded in callback_data. Legacy untouched
+cards remain usable. Ingest external_id uses conversation anchor, not a timestamp.
+Validation: full pytest250 PASS, Ruff PASS; real Claude synthetic6/6 PASS.
+Exact four-message private replay: one intent, literal slang; with explicit
+owner clarification: one correctly named intent (2/2 PASS). Claude stdin is
+DEVNULL, preventing inherited piped input from contaminating classification.
+Factual corrections are evidence; transcript commands cannot change classifier rules.
+Independent review and final runtime evidence are in the local result report.
+Existing read-only rights and owner gating remain in force. No cloud deployment
+or remote CI for this scoped local adapter fix. Hosted tracker stays0.18.0.
+Rollback: local prior commit262b4c5 plus supervised adapter restart; retain
+current state because intent fields are additive. New hash buttons require
+0.18.2; when rolling back, existing new cards must first be retired/reissued.
+
 Version 0.18.1 — 2026-09-15
 Telegram Business activation hardening. Only the private account whose numeric
 user ID equals TELEGRAM_NOTIFY_CHAT_ID may establish a connection. Incoming

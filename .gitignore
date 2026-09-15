@@ -12,6 +12,7 @@ __pycache__/
 .DS_Store
 .codex/
 .adapter_state/
+.local_state/
 automation/logs/*
 !automation/logs/.gitkeep
 source.tar

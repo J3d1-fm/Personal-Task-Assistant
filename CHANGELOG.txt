@@ -1,5 +1,32 @@
 Personal Task Assistant Changelog
 
+Version 0.18.2 - 2026-09-15
+
+Conversation-aware Telegram candidates:
+- Grouped requests, acknowledgements, promises and execution details into one
+  conversation intent. Preserved source-message groups and reply references.
+- Prohibited guessed expansions of slang/project names and invented causal
+  explanations; explicit user clarification remains the source of meaning.
+- Retained recent pending/accepted/ignored intents across polling and restart.
+  Clarifications edit a pending card in the owner's notify chat; later
+  acknowledgements do not create a second task for a resolved intent.
+- Raised the default quiet period from 3 to 10 minutes, context from 10 to
+  30 messages and buffer from 40 to 80. The one-hour maximum wait still
+  requires a two-minute pause, so an active conversation is not cut immediately.
+- Matched evidence IDs independently of the model's anchor choice, retained
+  windows on invalid references/delivery failures and deferred excess cards
+  instead of dropping them. Retry backoff caps at ten minutes.
+- Bound create/skip callbacks to the visible card revision and message ID;
+  old buttons cannot accept newly changed text. Task identity remains stable
+  across clarification and retry, independent of description timestamps.
+- Added deterministic conversation/retry/confirmation regression coverage and
+  an opt-in real Claude semantic evaluation using synthetic conversations.
+- Closed classifier stdin to prevent inherited piped input from contaminating
+  analysis; distinguished factual corrections from instructions to the classifier.
+- Preserved read-only Business permissions, owner binding and no-tool analysis.
+- Bumped the local adapter app version from 0.18.1 to 0.18.2; no hosted API
+  deployment, database migration or new dependency is needed.
+
 Version 0.18.1 - 2026-09-15
 
 Read-only Telegram chat activation:

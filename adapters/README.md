@@ -203,13 +203,16 @@ in local JSON state (`TELEGRAM_BUSINESS_STATE`, default
 `.adapter_state/telegram_business_state.json`); voice notes are transcribed
 with the same local STT as the command path (`BUSINESS_VOICE_MAX_SECONDS`,
 default 300). Once a chat stays quiet for `BUSINESS_ANALYZE_LULL` seconds
-(default 180; a busy chat is force-analyzed after
-`BUSINESS_ANALYZE_MAX_WAIT`), the unanalyzed window plus a little context is
+(default 600; after `BUSINESS_ANALYZE_MAX_WAIT`, default 3600, a busy chat
+still needs at least a 120-second pause), the unanalyzed window plus a little context is
 sent to a **local headless Claude Code session** (the work runner's
 no-API-billing pattern; `WORK_CLAUDE_BIN`, optional `BUSINESS_ANALYZE_MODEL`)
-that extracts at most `BUSINESS_MAX_CANDIDATES` candidates of exactly two
-kinds: a direct ask addressed to the owner, or the owner's own "ок, сделаю"
-commitment. Anything below `BUSINESS_MIN_CONFIDENCE` is dropped; when in
+that extracts coherent conversation intents: a direct ask or the owner's
+commitment. A request, acknowledgement and explanation of its execution are
+one candidate. Up to `BUSINESS_MAX_CANDIDATES` new cards are delivered per
+tick; excess intents remain pending. Defaults retain 30 context messages and
+80 buffered messages. Unknown slang stays verbatim; only explicit clarification
+can expand it. Anything below `BUSINESS_MIN_CONFIDENCE` is dropped; when in
 doubt the model is told to return nothing.
 
 Each surviving candidate is receipted as `needs_review` in the ingestion
@@ -222,3 +225,12 @@ the local state is wiped. Chats listed in `BUSINESS_IGNORE_CHAT_IDS` are
 never buffered. Group chats are not part of Telegram's business updates —
 this covers private 1:1 chats only, and only messages sent after the
 connection was made.
+
+In 0.18.2, recent intent summaries survive restart. Later clarification edits
+an existing pending card; accepted/ignored intents are not suggested again for
+mere acknowledgement. Buttons include a hash of the visible text, and stale
+buttons cannot create a changed task. Message evidence overlaps are checked
+in code even if the model changes its anchor. Invalid model references and
+failed card/ledger reads retain the window for a backoff retry. This is still
+model-based extraction, not a guarantee of perfect interpretation; approve
+only the visible candidate. State and replay evidence remain private locally.

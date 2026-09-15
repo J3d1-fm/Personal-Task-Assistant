@@ -70,3 +70,13 @@ export ANTHROPIC_API_KEY=...
   before committing — it is the contract that answers match the board.
 - The eval board lives in `evals/eval_board.db` (gitignored); never point the
   eval at a real working database.
+
+## Telegram conversation semantics (0.18.2)
+
+Run `.venv/bin/python evals/business_conversation.py` with the existing local
+Business classifier configuration. It uses the configured Claude CLI and
+subscription, with tools/MCP disabled. Six synthetic cases check request/promise
+grouping, explicit clarification, independent actions, cancellation, accepted
+follow-up and updating a pending intent. It prints per-case JSON and exits
+nonzero on failure; no Telegram or tracker writes occur. Real user transcripts
+must stay in ignored local evidence, never in committed fixtures.
