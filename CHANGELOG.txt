@@ -1,5 +1,21 @@
 Personal Task Assistant Changelog
 
+Version 0.18.1 - 2026-09-15
+
+Read-only Telegram chat activation:
+- Bound Business connections to the configured owner's private notify chat.
+  Unknown, foreign, disabled or excessively privileged connections cannot
+  buffer messages, apply edits/deletions or send accumulated text for analysis.
+- Bound candidate approval callbacks to the same owner and notify chat.
+- Disabled Claude's built-in tools explicitly as well as MCP for chat analysis.
+- Saved private conversation state atomically with owner-only file and directory
+  permissions. Group chats and previous history remain outside Business ingestion.
+- Corrected can_read_messages classification: the Bot API flag permits read
+  receipts and therefore is an extra permission, not passive access.
+- Added regression tests for ownership, connection lifecycle, no-tool execution
+  and private state permissions. No database or hosted API change is required.
+- Bumped the app version from 0.18.0 to 0.18.1.
+
 Version 0.18.0 - 2026-09-15
 
 Atomic agent work reports:

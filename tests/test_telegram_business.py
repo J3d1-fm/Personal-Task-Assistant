@@ -56,7 +56,11 @@ def _config(**overrides) -> AdapterConfig:
 
 
 def _fresh_state() -> dict:
-    return {"version": 1, "connections": {}, "chats": {}, "candidates": {}}
+    return {
+        "version": 1,
+        "connections": {"conn-1": {"user_id": 99, "is_enabled": True}},
+        "chats": {}, "candidates": {},
+    }
 
 
 def _business_message(chat_id: int, message_id: int, text: str, *, sender_id: int | None = None) -> dict:
@@ -200,7 +204,9 @@ def test_deleted_messages_dropped():
     telegram_business.handle_business_update(
         config,
         state,
-        {"deleted_business_messages": {"chat": {"id": 777, "type": "private"}, "message_ids": [1, 3]}},
+        {"deleted_business_messages": {
+            "business_connection_id": "conn-1", "chat": {"id": 777, "type": "private"}, "message_ids": [1, 3],
+        }},
     )
     assert [m["id"] for m in state["chats"]["777"]["messages"]] == [2]
 
@@ -221,13 +227,13 @@ def test_connection_notification_warns_about_rights(telegram_calls):
     state = _fresh_state()
     connection = {
         "id": "conn-1",
-        "user": {"id": 111, "first_name": "Phil"},
+        "user": {"id": 99, "first_name": "Phil"},
         "is_enabled": True,
         "rights": {"can_reply": True, "can_read_messages": True, "can_delete_all_messages": False},
     }
     telegram_business.handle_business_update(config, state, {"business_connection": connection})
     assert state["connections"]["conn-1"]["is_enabled"] is True
-    assert state["connections"]["conn-1"]["extra_rights"] == ["can_reply"]
+    assert state["connections"]["conn-1"]["extra_rights"] == ["can_read_messages", "can_reply"]
     assert len(telegram_calls) == 1
     method, payload = telegram_calls[0]
     assert method == "sendMessage"
@@ -393,6 +399,7 @@ def test_callback_take_creates_task(telegram_calls, tracker_calls):
     }
     callback = {
         "id": "cb-1",
+        "from": {"id": 99},
         "data": "cand:take:777:5",
         "message": {"message_id": 555, "chat": {"id": 99}, "text": "📥 Кандидат в задачи"},
     }
@@ -427,7 +434,7 @@ def test_callback_skip_records_ignored(telegram_calls, tracker_calls):
         "quote": "Скинь договор",
         "created_at": "2026-08-24T10:00:00+00:00",
     }
-    callback = {"id": "cb-1", "data": "cand:skip:777:5", "message": {"message_id": 555, "chat": {"id": 99}, "text": "x"}}
+    callback = {"id": "cb-1", "from": {"id": 99}, "data": "cand:skip:777:5", "message": {"message_id": 555, "chat": {"id": 99}, "text": "x"}}
     counts = telegram_business.handle_business_callback(config, state, callback)
     assert counts["ignored"] == 1
     assert state["candidates"] == {}
@@ -441,7 +448,7 @@ def test_callback_skip_records_ignored(telegram_calls, tracker_calls):
 def test_callback_stale_candidate(telegram_calls, tracker_calls):
     config = _config()
     state = _fresh_state()
-    callback = {"id": "cb-1", "data": "cand:take:777:5", "message": {"message_id": 5, "chat": {"id": 99}, "text": "x"}}
+    callback = {"id": "cb-1", "from": {"id": 99}, "data": "cand:take:777:5", "message": {"message_id": 5, "chat": {"id": 99}, "text": "x"}}
     counts = telegram_business.handle_business_callback(config, state, callback)
     assert counts == {"created": 0, "duplicates": 0, "ignored": 0}
     assert tracker_calls == []
@@ -526,3 +533,88 @@ def test_process_update_routes_candidate_callbacks(monkeypatch):
     }
     telegram_adapter.process_update(config, legacy_update, state)
     assert routed == ["cand:skip:777:5", "legacy:task:done:5"]
+
+
+def test_foreign_connection_is_not_saved_or_announced(telegram_calls):
+    state = _fresh_state()
+    original = json.loads(json.dumps(state))
+    telegram_business.handle_business_update(_config(), state, {"business_connection": {
+        "id": "foreign", "user": {"id": 123}, "is_enabled": True,
+    }})
+    assert state == original
+    assert telegram_calls == []
+
+
+@pytest.mark.parametrize("connection", [None, {"user_id": 123, "is_enabled": True}, {"user_id": 99, "is_enabled": False}, {"user_id": 99, "is_enabled": True, "extra_rights": ["can_reply"]}])
+@pytest.mark.parametrize("kind", ["business_message", "edited_business_message", "deleted_business_messages"])
+def test_unknown_foreign_disabled_updates_do_not_touch_buffers(connection, kind):
+    config, state = _config(), _fresh_state()
+    telegram_business.handle_business_update(config, state, {"business_message": _business_message(777, 1, "original")})
+    if connection is None:
+        state["connections"].clear()
+    else:
+        state["connections"]["conn-1"] = connection
+    original = json.loads(json.dumps(state))
+    message = _business_message(777, 1, "changed")
+    message["message_ids"] = [1]
+    telegram_business.handle_business_update(config, state, {kind: message})
+    assert state == original
+
+
+@pytest.mark.parametrize("connected", [False, None])
+def test_tick_does_not_analyze_disconnected_or_legacy_buffers(connected):
+    config, state = _config(), _fresh_state()
+    telegram_business.handle_business_update(config, state, {"business_message": _business_message(777, 1, "pending")})
+    if connected is None:
+        state["chats"]["777"].pop("business_connection_id")
+    else:
+        state["connections"]["conn-1"]["is_enabled"] = False
+    def forbidden(*args):
+        pytest.fail("Unverified conversation reached the model")
+    now = state["chats"]["777"]["last_activity"] + 300
+    counts = telegram_business.tick(config, state, now=now, run_analysis=forbidden)
+    assert counts["items_checked"] == 0
+
+
+def test_claude_builtin_tools_are_disabled(monkeypatch):
+    from types import SimpleNamespace
+    commands = []
+    monkeypatch.setattr(telegram_business.os, "access", lambda *args: True)
+    def run(command, **kwargs):
+        commands.append(command)
+        assert json.loads(Path(command[command.index("--mcp-config") + 1]).read_text()) == {"mcpServers": {}}
+        return SimpleNamespace(returncode=0, stdout='{"result":"{\\"candidates\\": []}"}', stderr="")
+    monkeypatch.setattr(telegram_business.subprocess, "run", run)
+    config = _config(business=_business_config(claude_bin="/fake/claude"))
+    assert telegram_business._run_claude(config, "synthetic") == '{"candidates": []}'
+    assert commands[0][commands[0].index("--tools") + 1] == ""
+    assert "--strict-mcp-config" in commands[0]
+
+
+def test_state_file_permissions_are_private(tmp_path):
+    import stat
+    path = tmp_path / "private" / "business.json"
+    telegram_business.save_state(path, _fresh_state())
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
+
+
+@pytest.mark.parametrize("sender,chat", [(123, 99), (99, 123), (None, 99)])
+def test_foreign_callback_cannot_import_or_send(sender, chat, telegram_calls, tracker_calls):
+    state = _fresh_state()
+    state["candidates"]["777:5"] = {"title": "private candidate"}
+    callback = {"id": "cb", "from": {"id": sender}, "data": "cand:take:777:5", "message": {"chat": {"id": chat}}}
+    telegram_business.handle_business_callback(_config(), state, callback)
+    assert telegram_calls == tracker_calls == []
+    assert "777:5" in state["candidates"]
+
+
+def test_new_message_cannot_reactivate_a_legacy_or_old_connection_buffer():
+    config, state = _config(), _fresh_state()
+    state["chats"]["777"] = {
+        "title": "legacy", "messages": [{"id": 1, "text": "old private content", "buffered_at": 1}],
+        "analyzed_through": 0, "last_activity": 1, "suggested": [], "failures": 2,
+    }
+    telegram_business.handle_business_update(config, state, {"business_message": _business_message(777, 2, "new")})
+    assert [m["text"] for m in state["chats"]["777"]["messages"]] == ["new"]
+    assert state["chats"]["777"]["failures"] == 0

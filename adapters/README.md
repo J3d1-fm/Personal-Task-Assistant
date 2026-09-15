@@ -164,6 +164,15 @@ is not recommended for public bots.
 
 ## Telegram Business ingestion («Автоматизация чатов»)
 
+Version 0.18.1 binds ingestion and approval buttons to the owner's private
+numeric `TELEGRAM_NOTIFY_CHAT_ID`. Messages, edits, deletions and buffered
+analysis require that owner's enabled connection with no extra rights.
+Unknown/foreign connections and legacy buffers without a connection ID are
+ignored. Claude classification disables built-in tools (`--tools ""`) and MCP.
+Private state files are written atomically as 0600 inside a 0700 directory.
+The Bot API `can_read_messages` flag allows marking messages as read, so keep
+it off along with reply, edit, delete, profile, gift and story permissions.
+
 `telegram_business.py` (opt-in: `TELEGRAM_BUSINESS_TASKS=1`) turns the owner's
 own Telegram chats into a reviewed task-candidate stream. Telegram Premium
 lets a user connect one bot to their personal account; the connected bot then

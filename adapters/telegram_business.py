@@ -178,6 +178,8 @@ def load_business_config() -> BusinessConfig | None:
     notify_chat_id = os.getenv("TELEGRAM_NOTIFY_CHAT_ID", "").strip()
     if not notify_chat_id:
         raise SystemExit("TELEGRAM_BUSINESS_TASKS=1 requires TELEGRAM_NOTIFY_CHAT_ID (candidate cards go there)")
+    if not notify_chat_id.isdecimal() or int(notify_chat_id) <= 0:
+        raise SystemExit("TELEGRAM_NOTIFY_CHAT_ID must be the owner's private numeric chat id")
     raw_ignores = os.getenv("BUSINESS_IGNORE_CHAT_IDS", "")
     try:
         ignore_chat_ids = frozenset(int(item) for item in raw_ignores.split(",") if item.strip())
@@ -220,13 +222,18 @@ def load_state(path: Path) -> dict[str, Any]:
 
 
 def save_state(path: Path, state: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    path.parent.chmod(0o700)
     payload = {key: value for key, value in state.items() if not key.startswith("_")}
-    temp = path.with_suffix(".tmp")
-    with temp.open("w", encoding="utf-8") as handle:
-        json.dump(payload, handle, ensure_ascii=False, indent=2)
-        handle.write("\n")
-    temp.replace(path)
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as handle:
+        temp = Path(handle.name)
+        try:
+            json.dump(payload, handle, ensure_ascii=False, indent=2)
+            handle.write("\n")
+            handle.close()
+            temp.replace(path)
+        finally:
+            temp.unlink(missing_ok=True)
 
 
 def mark_dirty(state: dict[str, Any]) -> None:
@@ -299,6 +306,15 @@ def is_business_update(update: dict[str, Any]) -> bool:
     return any(key in update for key in BUSINESS_UPDATE_TYPES)
 
 
+def _owner_connection(config: Any, state: dict[str, Any], connection_id: Any) -> bool:
+    connection = (state.get("connections") or {}).get(str(connection_id or "")) or {}
+    return bool(
+        connection.get("is_enabled")
+        and str(connection.get("user_id")) == config.business.notify_chat_id
+        and not connection.get("extra_rights")
+    )
+
+
 def handle_business_update(config: Any, state: dict[str, Any], update: dict[str, Any]) -> dict[str, int]:
     now = time.time()
     connection = update.get("business_connection")
@@ -306,15 +322,15 @@ def handle_business_update(config: Any, state: dict[str, Any], update: dict[str,
         _handle_connection(config, state, connection)
         return {}
     message = update.get("business_message")
-    if message is not None:
+    if message is not None and _owner_connection(config, state, message.get("business_connection_id")):
         _buffer_message(config, state, message, edited=False, now=now)
         return {}
     message = update.get("edited_business_message")
-    if message is not None:
+    if message is not None and _owner_connection(config, state, message.get("business_connection_id")):
         _buffer_message(config, state, message, edited=True, now=now)
         return {}
     deleted = update.get("deleted_business_messages")
-    if deleted is not None:
+    if deleted is not None and _owner_connection(config, state, deleted.get("business_connection_id")):
         _drop_messages(state, deleted)
         return {}
     return {}
@@ -326,13 +342,14 @@ def _connection_rights(connection: dict[str, Any]) -> list[str]:
     granted = {key for key, value in rights.items() if value} if isinstance(rights, dict) else set()
     if connection.get("can_reply"):
         granted.add("can_reply")
-    granted.discard("can_read_messages")
     return sorted(granted)
 
 
 def _handle_connection(config: Any, state: dict[str, Any], connection: dict[str, Any]) -> None:
     connection_id = str(connection.get("id") or "")
     user = connection.get("user") or {}
+    if not connection_id or str(user.get("id")) != config.business.notify_chat_id:
+        return
     name = " ".join(part for part in [user.get("first_name"), user.get("last_name")] if part) or (
         f"@{user.get('username')}" if user.get("username") else str(user.get("id") or "?")
     )
@@ -453,6 +470,9 @@ def _buffer_message(config: Any, state: dict[str, Any], message: dict[str, Any],
     if not text:
         return
     entry = _chat_entry(state, chat)
+    if entry.get("business_connection_id") != message["business_connection_id"]:
+        entry.update(messages=[], analyzed_through=0, failures=0)
+    entry["business_connection_id"] = message["business_connection_id"]
     if edited and message_id <= int(entry.get("analyzed_through") or 0):
         return  # conservative: never re-open an already analyzed message
     # In a private chat the counterpart's user id IS the chat id, so the
@@ -535,6 +555,8 @@ def tick(
     _prune(state, current)
     due: list[str] = []
     for chat_key, chat in (state.get("chats") or {}).items():
+        if not _owner_connection(config, state, chat.get("business_connection_id")):
+            continue
         pending = _unanalyzed(chat)
         if not pending:
             continue
@@ -740,6 +762,8 @@ def _run_claude(config: Any, prompt: str) -> str | None:
             "--mcp-config",
             str(mcp_config),
             "--strict-mcp-config",
+            "--tools",
+            "",
             "--output-format",
             "json",
             "--permission-mode",
@@ -993,6 +1017,11 @@ def _ledger_record(
 def handle_business_callback(config: Any, state: dict[str, Any], callback: dict[str, Any]) -> dict[str, int]:
     """The owner pressed a button on a candidate card in the notify chat."""
     counts = {"created": 0, "duplicates": 0, "ignored": 0}
+    if (
+        str((callback.get("from") or {}).get("id")) != config.business.notify_chat_id
+        or str(((callback.get("message") or {}).get("chat") or {}).get("id")) != config.business.notify_chat_id
+    ):
+        return counts
     lang = _lang()
     answer: dict[str, Any] = {"callback_query_id": callback.get("id")}
     match = CANDIDATE_CALLBACK_RE.match(str(callback.get("data") or ""))

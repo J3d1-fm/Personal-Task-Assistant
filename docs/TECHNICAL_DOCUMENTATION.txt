@@ -1,3 +1,21 @@
+Version 0.18.1 — 2026-09-15
+Telegram Business activation hardening. Only the private account whose numeric
+user ID equals TELEGRAM_NOTIFY_CHAT_ID may establish a connection. Incoming
+message/edit/delete updates and pending analysis require a stored enabled
+connection for that owner, with no extra rights. Legacy buffers without verified
+connection IDs remain unprocessed; the first message from a different or new
+connection clears the legacy buffer before appending. Candidate callbacks require that owner in
+the notify chat. Claude runs with --tools "" and an empty strict MCP config.
+The Bot API can_read_messages flag permits read receipts; leave it disabled.
+State writes use a private temporary file and atomic replacement (0600/0700).
+Adapter-only local deployment; the hosted tracker remains on 0.18.0.
+Validation: Ruff passed; full pytest 228 passed (one existing TestClient
+deprecation warning). Independent review: PASS, 81 targeted tests passed.
+A real synthetic Claude classification with built-in and MCP tools disabled
+passed. No remote CI was run for this scoped local adapter change.
+Rollback: restore adapters/telegram_business.py from local commit 7981838 and
+restart com.taskassistant.telegram, or disconnect the bot in Telegram settings.
+
 Version 0.18.0 — 2026-09-15
 Atomic work-report endpoint: app/schemas.py AgentWorkReport;
 app/main.py POST /api/agent/tasks/{task_id}/report;
