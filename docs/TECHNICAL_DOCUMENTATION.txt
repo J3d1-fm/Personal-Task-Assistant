@@ -1,3 +1,21 @@
+Version 0.18.3 — 2026-09-15
+Completion-first conversation classification. Every model item now carries
+state=open/fulfilled/cancelled and remaining_action. Open items must name an
+outstanding action; resolved items require an empty remaining_action. Invalid
+assessments keep the window pending. Entirely new fulfilled requests are omitted.
+Later completion of a pending card withdraws it in the owner's bot chat only.
+The retiring flag is saved atomically before ledger/Telegram I/O and blocks old
+buttons immediately; retries finish withdrawal before another model call.
+Legacy cards fall back to SHA256(quote). An identical edit400 is idempotent success;
+other Telegram errors retain the retirement. Accepted tracker tasks never auto-close.
+The text-only classifier sees media markers, not image contents: answers and
+observable delivery can fulfil a request, but attachments must not invent facts.
+Validation: targeted80, full pytest263, Ruff, semantic13/13 and private replay2/2
+PASS. Independent code review PASS. Runtime evidence is in .local_state/completion-context-20260915/RESULT.txt. Local adapter release
+only; hosted API unchanged and remote CI skipped. Rollback: bf26e00 plus restart.
+Finish pending retirements before rollback because 0.18.2 does not gate retiring
+buttons. Preserve current polling offset/state, never restore an old whole buffer.
+
 Version 0.18.2 — 2026-09-15
 Conversation intent repair. telegram_business.py now preserves reply metadata,
 groups supporting source_message_ids and passes bounded recent intent summaries

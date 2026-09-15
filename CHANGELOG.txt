@@ -1,5 +1,23 @@
 Personal Task Assistant Changelog
 
+Version 0.18.3 - 2026-09-15
+
+Already fulfilled conversation requests:
+- Required the classifier to assess what action remains after the full reply
+  sequence, distinguishing an actual answer/delivery from a future promise.
+- Added explicit open/fulfilled/cancelled state plus remaining_action to model
+  output. Missing or contradictory assessments retain the window for retry.
+- Suppressed new fulfilled requests and withdrew existing pending suggestions
+  when a later answer closes them; accepted tracker tasks remain human-controlled.
+- Persisted retirement before external writes so old buttons cannot create a
+  task during a network failure. Retry finishes withdrawal before reclassification.
+- Removed buttons only in the owner's bot chat, recorded ignored decisions,
+  supported legacy quote fingerprints and idempotent identical Telegram edits.
+- Added synthetic answer/attachment, partial answer, future promise, unrelated
+  reply, late completion and retry regressions. Private transcripts stay local.
+- Bumped local adapter version from 0.18.2 to 0.18.3; no new dependency,
+  permission grant, hosted API change or database migration.
+
 Version 0.18.2 - 2026-09-15
 
 Conversation-aware Telegram candidates:

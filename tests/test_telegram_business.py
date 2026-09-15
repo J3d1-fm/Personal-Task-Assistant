@@ -317,6 +317,8 @@ def test_tick_analyzes_and_sends_card(telegram_calls, tracker_calls):
                         "source_message_id": 1,
                         "kind": "request",
                         "title": "Скинуть договор",
+                        "state": "open",
+                        "remaining_action": "Скинуть договор",
                         "details": "Иван ждёт договор до пятницы.",
                         "due": None,
                         "confidence": 0.9,
@@ -357,7 +359,18 @@ def test_tick_suppressed_by_ledger(telegram_calls, tracker_calls):
 
     def engine(config, prompt):
         return json.dumps(
-            {"candidates": [{"source_message_id": 1, "kind": "request", "title": "Напомнить", "confidence": 0.9}]}
+            {
+                "candidates": [
+                    {
+                        "source_message_id": 1,
+                        "kind": "request",
+                        "title": "Напомнить",
+                        "confidence": 0.9,
+                        "state": "open",
+                        "remaining_action": "Напомнить",
+                    }
+                ]
+            }
         )
 
     now = state["chats"]["777"]["last_activity"]

@@ -7,12 +7,16 @@ import pytest
 from test_telegram_business import _business_config, _business_message, _config, _fresh_state
 from test_telegram_business import telegram_business as b
 
+_save_state = b.save_state
+
 
 def _candidate(anchor=1, evidence=None, related=None, title="Оплатить «бэту»"):
     return dict(
         source_message_id=anchor,
         source_message_ids=evidence or [anchor],
         existing_source_message_id=related,
+        state="open",
+        remaining_action=title,
         kind="request",
         title=title,
         details="После поступления средств; перевод Нине.",
@@ -42,6 +46,7 @@ def calls(monkeypatch):
     monkeypatch.setattr(b, "_telegram_call", telegram)
     monkeypatch.setattr(b, "_ledger_should_process", lambda *a: True)
     monkeypatch.setattr(b, "_ledger_record", lambda *a, **k: None)
+    monkeypatch.setattr(b, "save_state", lambda *a: None)
     return seen
 
 
@@ -281,3 +286,146 @@ def test_malformed_existing_reference_does_not_advance_window(calls):
     _run(state, [_candidate(related="invalid-reference")])
     assert state["chats"]["777"]["analyzed_through"] == 0
     assert not calls
+
+
+@pytest.mark.parametrize("resolution", ["fulfilled", "cancelled"])
+def test_already_resolved_request_never_sends_a_card(calls, resolution):
+    state = _fresh_state()
+    _buffer(state, 1, "Какой код ошибки?")
+    _buffer(state, 2, "Timeout", True)
+    result = _run(state, [{**_candidate(evidence=[1, 2]), "state": resolution, "remaining_action": ""}])
+    assert not calls
+    assert result["candidates"] == 0
+    assert state["chats"]["777"]["analyzed_through"] == 2
+    assert state["chats"]["777"]["intents"]["1"]["status"] == "resolved"
+
+
+def test_later_completion_retires_pending_card_and_old_button(calls, monkeypatch):
+    state = _fresh_state()
+    _buffer(state, 1, "Пришли код ошибки")
+    _run(state, [_candidate(title="Прислать код ошибки")])
+    old = deepcopy(state["candidates"]["777:1"])
+    _buffer(state, 2, "Timeout", True)
+    resolved = {**_candidate(2, related=1), "state": "fulfilled", "remaining_action": ""}
+    assert _run(state, [resolved])["candidates"] == 0
+    assert set(state["candidates"]) == set()
+    assert calls[-1][0] == "editMessageText"
+    assert calls[-1][1]["chat_id"] == "99"
+    assert calls[-1][1]["reply_markup"] == {"inline_keyboard": []}
+    state = json.loads(json.dumps(state))
+    assert b._recent_intents(state, "777")[0]["status"] == "resolved"
+    monkeypatch.setattr(b, "_ingest_candidate", lambda *a: pytest.fail("Resolved card cannot create a task"))
+    b.handle_business_callback(
+        _config(),
+        state,
+        {
+            "id": "stale",
+            "from": {"id": 99},
+            "data": f"cand:take:777:1:{old['revision']}",
+            "message": {"message_id": 555, "chat": {"id": 99}, "text": b.build_candidate_card(old, "en")},
+        },
+    )
+
+
+@pytest.mark.parametrize("failure", ["ledger", "edit"])
+def test_retirement_failure_preserves_pending_window_for_retry(calls, monkeypatch, failure):
+    state = _fresh_state()
+    _buffer(state, 1, "Пришли код ошибки")
+    _run(state, [_candidate()])
+    _buffer(state, 2, "Timeout", True)
+    if failure == "ledger":
+
+        def fail(*args, **kwargs):
+            raise b.BusinessTrackerError("temporary")
+
+        monkeypatch.setattr(b, "_ledger_record", fail)
+    else:
+        monkeypatch.setattr(b, "_telegram_call", lambda *a, **k: None)
+    _run(state, [{**_candidate(2, related=1), "state": "fulfilled", "remaining_action": ""}])
+    assert "777:1" in state["candidates"]
+    assert state["chats"]["777"]["analyzed_through"] == 1
+
+
+@pytest.mark.parametrize("patch", [{"state": "open", "remaining_action": ""}, {"state": "fulfilled"}, {"state": None}])
+def test_unassessed_or_contradictory_completion_state_is_not_delivered(calls, patch):
+    state = _fresh_state()
+    _buffer(state, 1, "Пришли код ошибки")
+    _run(state, [{**_candidate(), **patch}])
+    assert not calls
+    assert state["chats"]["777"]["analyzed_through"] == 0
+
+
+def test_completion_of_accepted_task_does_not_change_tracker(calls, monkeypatch):
+    state = _fresh_state()
+    _buffer(state, 1, "Пришли отчёт")
+    _run(state, [_candidate()])
+    accepted = state["candidates"].pop("777:1")
+    b._remember_intent(state, accepted, "accepted", 42)
+    monkeypatch.setattr(b, "_tracker_call", lambda *a, **k: pytest.fail("Must not auto-close an accepted task"))
+    _buffer(state, 2, "Отправил", True)
+    _run(state, [{**_candidate(2, related=1), "state": "fulfilled", "remaining_action": ""}])
+    assert len(calls) == 1
+    assert b._recent_intents(state, "777")[0]["status"] == "accepted"
+
+
+def test_failed_retirement_is_durable_and_blocks_old_button(calls, monkeypatch, tmp_path):
+    state = _fresh_state()
+    _buffer(state, 1, "Пришли код ошибки")
+    _run(state, [_candidate()])
+    old = deepcopy(state["candidates"]["777:1"])
+    _buffer(state, 2, "Timeout", True)
+    config = _config(business=_business_config(state_path=tmp_path / "state.json"))
+    monkeypatch.setattr(b, "save_state", _save_state)
+    monkeypatch.setattr(b, "_telegram_call", lambda *a, **k: None)
+    resolved = {**_candidate(2, related=1), "state": "fulfilled", "remaining_action": ""}
+    b._analyze_chat(config, state, "777", run_analysis=lambda *_: json.dumps({"candidates": [resolved]}))
+    reloaded = b.load_state(config.business.state_path)
+    assert reloaded["candidates"]["777:1"]["retiring"] is True
+    monkeypatch.setattr(b, "_ingest_candidate", lambda *a: pytest.fail("Retiring card cannot create task"))
+    b.handle_business_callback(
+        config,
+        reloaded,
+        {
+            "id": "stale",
+            "from": {"id": 99},
+            "data": f"cand:take:777:1:{old['revision']}",
+            "message": {"message_id": 555, "chat": {"id": 99}, "text": b.build_candidate_card(old, "en")},
+        },
+    )
+    monkeypatch.setattr(b, "_telegram_call", lambda *a, **k: {})
+    b._analyze_chat(config, reloaded, "777", run_analysis=lambda *_: '{"candidates": []}')
+    assert "777:1" not in reloaded["candidates"]
+    assert reloaded["chats"]["777"]["analyzed_through"] == 2
+
+
+def test_legacy_pending_retirement_uses_quote_fingerprint(calls, monkeypatch):
+    import hashlib
+
+    state = _fresh_state()
+    _buffer(state, 1, "Пришли код ошибки")
+    _run(state, [_candidate()])
+    card = state["candidates"]["777:1"]
+    card.pop("fingerprint")
+    recorded = []
+    monkeypatch.setattr(b, "_ledger_record", lambda *a, **k: recorded.append(a[2]))
+    assert b._retire_candidate_card(_config(), state, card)
+    assert recorded == [hashlib.sha256(card["quote"].encode()).hexdigest()]
+
+
+@pytest.mark.parametrize(
+    "description,expected", [("Bad Request: message is not modified", {}), ("message not found", None)]
+)
+def test_only_identical_telegram_edit_is_retry_success(monkeypatch, description, expected):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(
+        b.requests,
+        "post",
+        lambda *a, **k: SimpleNamespace(
+            status_code=400,
+            ok=False,
+            text="",
+            json=lambda: {"ok": False, "description": description},
+        ),
+    )
+    assert b._telegram_call(_config(), "editMessageText", {"chat_id": "99", "message_id": 123}) == expected

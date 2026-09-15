@@ -234,3 +234,10 @@ in code even if the model changes its anchor. Invalid model references and
 failed card/ledger reads retain the window for a backoff retry. This is still
 model-based extraction, not a guarantee of perfect interpretation; approve
 only the visible candidate. State and replay evidence remain private locally.
+
+In 0.18.3, candidates must describe an action still outstanding at the end of
+conversation. An actual answer or delivery fulfils a request; a promise to send
+later does not. Partial answers leave only the missing action. A later completed
+pending request withdraws its card and buttons in the owner's bot chat. Retirement
+is persisted before network writes; stale buttons cannot create a task during a
+failed edit. Accepted tracker tasks still need the owner's status decision.
