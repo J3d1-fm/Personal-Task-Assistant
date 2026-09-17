@@ -71,11 +71,11 @@ export ANTHROPIC_API_KEY=...
 - The eval board lives in `evals/eval_board.db` (gitignored); never point the
   eval at a real working database.
 
-## Telegram conversation semantics (0.18.4)
+## Telegram conversation semantics (0.18.5)
 
 Run `.venv/bin/python evals/business_conversation.py` with the existing local
 Business classifier configuration. It uses the configured Claude CLI and
-subscription, with tools/MCP disabled. Twenty synthetic cases check request/promise
+subscription, with tools/MCP disabled. Twenty-six synthetic cases check request/promise
 grouping, explicit clarification, independent actions, cancellation, accepted
 follow-up, pending clarification and already fulfilled requests. Coverage includes
 a substantive text answer with/without an attachment, future promises, partial
@@ -88,3 +88,9 @@ deferral and requests for a new confirmation. Review responses are included in
 synthetic-only output for diagnosing ID mismatches. It prints per-case JSON and exits
 nonzero on failure; no Telegram or tracker writes occur. Real user transcripts
 must stay in ignored local evidence, never in committed fixtures.
+
+The authorship gate also runs between extraction and review. Six direction cases
+cover outgoing requests alone/after incoming chatter, incoming requests, each
+participant's promises, and forwarded requests. Use `--case` to limit live-model
+cost to the scenarios relevant to the change. Deterministic tests additionally
+cover unknown authors, unrelated evidence, buffer eviction and legacy follow-ups.

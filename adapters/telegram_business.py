@@ -483,10 +483,13 @@ def _buffer_message(config: Any, state: dict[str, Any], message: dict[str, Any],
     entry["business_connection_id"] = message["business_connection_id"]
     if edited and message_id <= int(entry.get("analyzed_through") or 0):
         return  # conservative: never re-open an already analyzed message
-    # In a private chat the counterpart's user id IS the chat id, so the
-    # owner's outgoing messages are exactly those sent by someone else.
+    # Unknown senders must not silently become the owner.
     sender = (message.get("from") or {}).get("id")
-    record = {"id": message_id, "out": sender != chat_id, "text": text, "buffered_at": now}
+    owner_id = int(config.business.notify_chat_id)
+    outgoing = True if sender == owner_id else False if sender == chat_id else None
+    record = {"id": message_id, "out": outgoing, "text": text, "buffered_at": now}
+    if message.get("forward_origin") or message.get("forward_date"):
+        record["forwarded"] = True
     reply = message.get("reply_to_message") or {}
     if reply.get("message_id"):
         record["reply_to_message_id"] = reply["message_id"]
@@ -597,7 +600,10 @@ def _remember_intent(state: dict[str, Any], candidate: dict[str, Any], status: s
     anchor = int(candidate["source_message_id"])
     intents[str(anchor)] = {
         key: candidate.get(key)
-        for key in ("source_message_id", "source_message_ids", "title", "details", "kind", "due")
+        for key in (
+            "source_message_id", "source_message_ids", "title", "details", "kind", "due",
+            "action_message_id", "action_out", "action_forwarded", "action_text",
+        )
     }
     intents[str(anchor)].update(status=status, task_id=task_id)
     for key in sorted(intents, key=int)[:-30]:
@@ -620,7 +626,10 @@ def _recent_intents(state: dict[str, Any], chat_key: str) -> list[dict[str, Any]
         ):
             intents[str(anchor)] = {
                 key: candidate.get(key)
-                for key in ("source_message_id", "source_message_ids", "title", "details", "due")
+                for key in (
+                    "source_message_id", "source_message_ids", "title", "details", "due", "kind",
+                    "action_message_id", "action_out", "action_forwarded", "action_text",
+                )
             }
             intents[str(anchor)]["status"] = "pending"
     return [intents[key] for key in sorted(intents, key=int)[-30:]]
@@ -630,6 +639,40 @@ def _retry_analysis(state: dict[str, Any], chat: dict[str, Any]) -> None:
     chat["failures"] = int(chat.get("failures") or 0) + 1
     chat["retry_at"] = time.time() + min(600, 30 * 2 ** min(chat["failures"] - 1, 5))
     mark_dirty(state)
+
+
+def _bind_action_author(
+    candidate: dict[str, Any], messages: list[dict[str, Any]], prior: dict[str, Any] | None
+) -> bool | None:
+    """Verify the ask/promise against Telegram authorship, not the model's claim.
+
+    False is a proven direction mismatch; None means insufficient source evidence.
+    Saved provenance is code-derived and keeps later clarifications verifiable
+    after the original message has left the rolling buffer.
+    """
+    anchor = candidate.get("action_message_id")
+    prior_anchor = (prior.get("action_message_id") or prior["source_message_id"]) if prior else None
+    if anchor is None:  # compatibility with older extractor responses/cards
+        anchor = prior_anchor if prior else candidate["source_message_id"]
+    allowed = set(candidate["source_message_ids"])
+    if prior:
+        allowed.update(prior.get("source_message_ids") or [prior["source_message_id"]])
+        allowed.add(prior_anchor)
+    if type(anchor) is not int or anchor not in allowed:
+        return None
+    source = next((item for item in messages if item["id"] == anchor), None)
+    if source is not None:
+        outgoing, forwarded = source.get("out"), bool(source.get("forwarded"))
+        action_text = source.get("text") or ""
+    elif prior and anchor == prior_anchor:
+        outgoing, forwarded = prior.get("action_out"), bool(prior.get("action_forwarded"))
+        action_text = prior.get("action_text") or ""
+    else:
+        return None
+    if type(outgoing) is not bool:
+        return None
+    candidate.update(action_message_id=anchor, action_out=outgoing, action_forwarded=forwarded, action_text=action_text)
+    return not forwarded and outgoing == (candidate["kind"] == "self_commitment")
 
 
 def _analyze_chat(
@@ -668,6 +711,34 @@ def _analyze_chat(
         _retry_analysis(state, chat)
         return counts
     candidates = parse_candidates(raw, allowed_ids, limit=max(1, len(items)), min_confidence=business.min_confidence)
+    known = {int(item["source_message_id"]): item for item in recent}
+    for candidate in candidates:
+        related = candidate.get("existing_source_message_id")
+        evidence = set(candidate["source_message_ids"])
+        overlaps = {
+            anchor for anchor, intent in known.items() if evidence & set(intent.get("source_message_ids") or [anchor])
+        }
+        if overlaps:
+            if len(overlaps) != 1 or (related is not None and related not in overlaps):
+                _retry_analysis(state, chat)
+                return counts
+            related = next(iter(overlaps))
+        if related is not None and related not in known:
+            _retry_analysis(state, chat)
+            return counts
+        candidate["existing_source_message_id"] = related
+        if related is not None and known[related].get("status") in {"accepted", "ignored", "seen", "resolved"}:
+            # These intents cannot emit/update cards. Legacy records may no
+            # longer have their source in the buffer; do not stall siblings.
+            candidate.update(state="cancelled", remaining_action="")
+        if candidate["state"] == "open":
+            ownership = _bind_action_author(candidate, context + pending, known.get(related))
+            if ownership is None or (ownership is False and related is not None):
+                # An unsupported update cannot erase an existing pending card.
+                _retry_analysis(state, chat)
+                return counts
+            if ownership is False:
+                candidate.update(state="cancelled", remaining_action="")
     reviews = _review_open_candidates(
         config,
         context + pending,
@@ -678,24 +749,12 @@ def _analyze_chat(
     if reviews is None:
         _retry_analysis(state, chat)
         return counts
-    known = {int(item["source_message_id"]): item for item in recent}
     suggested = chat.setdefault("suggested", [])
     complete = True
     for candidate in candidates:
         message_id = candidate["source_message_id"]
         related = candidate.get("existing_source_message_id")
         evidence = set(candidate["source_message_ids"])
-        overlaps = {
-            anchor for anchor, intent in known.items() if evidence & set(intent.get("source_message_ids") or [anchor])
-        }
-        if overlaps:
-            if len(overlaps) != 1 or (related is not None and related not in overlaps):
-                complete = False
-                continue
-            related = next(iter(overlaps))
-        if related is not None and related not in known:
-            complete = False  # invalid model reference must not lose this window
-            continue
         if reviews.get(message_id) == "discard":
             candidate["state"] = "cancelled"  # withdraw the suggestion, never an accepted tracker task
             candidate["remaining_action"] = ""
@@ -782,7 +841,10 @@ def _analyze_chat(
 
 
 def _transcript_line(entry: dict[str, Any], lang: str) -> str:
-    who = ("Я" if entry.get("out") else "Собеседник") if lang == "ru" else ("Me" if entry.get("out") else "Contact")
+    direction = entry.get("out")
+    who = "OWNER -> CONTACT" if direction is True else "CONTACT -> OWNER" if direction is False else "UNKNOWN AUTHOR"
+    if entry.get("forwarded"):
+        who += " [FORWARDED TEXT; original speaker not the sender]"
     reply = ""
     if entry.get("reply_to_message_id"):
         reply = f" [reply_to=#{entry['reply_to_message_id']}: {entry.get('reply_text') or ''}]"
@@ -803,12 +865,24 @@ def build_analysis_prompt(
     current_date = today or datetime.now().astimezone().date().isoformat()
     schema = (
         '{"candidates": [{"source_message_id": 1, "source_message_ids": [1, 2], '
-        '"existing_source_message_id": null, "kind": "request" | "self_commitment", '
+        '"existing_source_message_id": null, "action_message_id": 1, "kind": "request" | "self_commitment", '
         '"state": "open" | "fulfilled" | "cancelled", "remaining_action": "... or empty when resolved", '
         '"title": "...", "details": "...", "due": "YYYY-MM-DD" | null, "confidence": 0.0}]}'
     )
     # The same semantic rules apply in both UI languages.
     rules = [
+        "AUTHORSHIP FIRST: OWNER is the account owner whose task list we manage; CONTACT is the other person. "
+        "OWNER -> CONTACT means the owner wrote TO the contact, never the reverse. "
+        "'OWNER -> CONTACT: Can you pay the invoice and reimburse me?' is the OWNER'S request TO CONTACT: "
+        "no owner task. An earlier greeting/answer from CONTACT does not change who asked whom. "
+        "request requires an actual CONTACT -> OWNER ask. self_commitment requires an explicit OWNER promise "
+        "to do the action personally, not an outgoing question, instruction, delegation, quote or forwarded request. "
+        "'CONTACT: I will send it' is the CONTACT'S commitment, not the owner's. "
+        "Do not invent a follow-up/reminder obligation for the owner just because they delegated something. "
+        "action_message_id must point to the actual ask/promise, not a greeting or acknowledgement: "
+        "one of this candidate's source_message_ids, or the original action_message_id of the linked PRIOR INTENT. "
+        "For a clarification keep that original action_message_id and kind. Forwarded text alone cannot establish "
+        "the sender's personal obligation; require a separate explicit ask/promise by the actual participant.",
         "ГЛАВНЫЙ КРИТЕРИЙ: карточка нужна только если ПОСЛЕ ВСЕЙ ПЕРЕПИСКИ осталось конкретное действие владельца. "
         "Сначала проверь результат просьбы: open / fulfilled / cancelled. Лишь затем предлагай незакрытые действия. "
         "Наличие слов 'напиши', 'пришли', 'сделай' в раннем сообщении само по себе НЕ означает открытую задачу.",
@@ -921,6 +995,12 @@ def _review_open_candidates(
         [
             "Проверь, нужны ли владельцу предложенные карточки задач. Это отдельная проверка ложных срабатываний. "
             "Черновые карточки — гипотезы предыдущей модели, а не факты. Оцени исходный разговор самостоятельно.",
+            "OWNER — владелец списка задач, CONTACT — собеседник. Стрелка показывает АВТОР -> АДРЕСАТ. "
+            "Сверь action_message_id и kind с этой репликой: request — собеседник просит владельца; "
+            "self_commitment — владелец сам обещает выполнить действие. 'OWNER -> CONTACT: сможешь оплатить мне?' "
+            "означает, что владелец просит СОБЕСЕДНИКА: discard. Не превращай вопрос/поручение/пересланную просьбу "
+            "в собственное обещание владельца. Наличие прежних входящих сообщений не меняет автора новой просьбы. "
+            "Для keep evidence_message_ids обязательно включает action_message_id с самой просьбой/обещанием.",
             "Вопрос проверки: какое конкретное действие всё ещё требуется ИМЕННО ОТ ВЛАДЕЛЬЦА после последней реплики? "
             "keep только при подтверждённой незакрытой просьбе или собственном обещании владельца. "
             "discard если вопрос уже отвечен, решение дано, следующий шаг у собеседника, либо действие выдумано. "
@@ -964,6 +1044,8 @@ def _review_open_candidates(
         if not isinstance(items, list):
             return None
         allowed = {item["id"] for item in messages}
+        actions = {item["source_message_id"]: item.get("action_message_id") for item in proposed}
+        allowed.update(mid for mid in actions.values() if type(mid) is int)
         verdicts = {}
         for item in items:
             anchor = item["source_message_id"]
@@ -978,6 +1060,7 @@ def _review_open_candidates(
                 or any(type(mid) is not int or mid not in allowed for mid in evidence)
                 or not isinstance(item.get("reason"), str)
                 or not item["reason"].strip()
+                or (item["decision"] == "keep" and actions[anchor] is not None and actions[anchor] not in evidence)
             ):
                 return None
             verdicts[anchor] = item["decision"]
@@ -1053,6 +1136,8 @@ def _valid_candidate_shape(item: Any, allowed_ids: set[int]) -> bool:
         confidence = float(item.get("confidence", 0))
         if item.get("existing_source_message_id") is not None:
             int(item["existing_source_message_id"])
+        if item.get("action_message_id") is not None and type(item["action_message_id"]) is not int:
+            return False
     except (KeyError, TypeError, ValueError):
         return False
     return (
@@ -1127,6 +1212,7 @@ def parse_candidates(
                 "source_message_id": message_id,
                 "source_message_ids": sorted(evidence),
                 "existing_source_message_id": related,
+                "action_message_id": item.get("action_message_id"),
                 "state": item.get("state", "open"),
                 "remaining_action": str(item.get("remaining_action") or "").strip()[:240],
                 "kind": kind,

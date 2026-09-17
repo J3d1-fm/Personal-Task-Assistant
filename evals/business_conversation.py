@@ -19,6 +19,37 @@ def message(mid, text, out=False):
 
 CASES = [
     {
+        "name": "outgoing_request_belongs_to_contact",
+        "new": [message(1, "Привет!", True), message(2, "Пришли деньги от платформы, сможешь оплатить лицензию и вернуть мне расходы?", True)],
+        "count": 0, "new_count": 0,
+    },
+    {
+        "name": "outgoing_request_after_incoming_chatter",
+        "context": [message(1, "Привет, жду поступления"), message(2, "Теперь поступили")],
+        "new": [message(3, "Сможешь тогда оплатить лицензию и перевести мне компенсацию?", True)],
+        "count": 0, "new_count": 0,
+    },
+    {
+        "name": "incoming_request_has_owner_action",
+        "new": [message(1, "Поступили деньги. Сможешь оплатить лицензию и вернуть мне расходы?")],
+        "count": 1, "new_count": 1,
+    },
+    {
+        "name": "contact_promises_to_pay",
+        "new": [message(1, "Оплати лицензию, пожалуйста", True), message(2, "Хорошо, завтра всё оплачу")],
+        "count": 0, "new_count": 0,
+    },
+    {
+        "name": "owner_promises_to_pay",
+        "new": [message(1, "Я завтра оплачу лицензию", True)],
+        "count": 1, "new_count": 1,
+    },
+    {
+        "name": "owner_forwards_someone_elses_request",
+        "new": [{**message(1, "Please submit the company documents to approve the account", True), "forwarded": True}],
+        "count": 0, "new_count": 0,
+    },
+    {
         "name": "request_and_promise",
         "new": [
             message(1, "Как поступят средства, оплати «бэту»"),
@@ -216,6 +247,17 @@ def main():
         )
         raw = b._run_claude(config, prompt)
         candidates = b.parse_candidates(raw or "", {x["id"] for x in case["new"]})
+        ownership_valid = True
+        prior = {item["source_message_id"]: item for item in case.get("prior", [])}
+        for candidate in candidates:
+            if candidate["state"] == "open":
+                ownership = b._bind_action_author(
+                    candidate, case.get("context", []) + case["new"], prior.get(candidate.get("existing_source_message_id"))
+                )
+                if ownership is None:
+                    ownership_valid = False
+                elif ownership is False:
+                    candidate.update(state="cancelled", remaining_action="")
         review_outputs = []
 
         def review(config, prompt, outputs=review_outputs):
@@ -232,6 +274,8 @@ def main():
         )
         reviewed = []
         for candidate in candidates:
+            if candidate["state"] != "open" and candidate.get("existing_source_message_id") is None:
+                continue
             if (reviews or {}).get(candidate["source_message_id"]) == "discard":
                 if candidate.get("existing_source_message_id") is None:
                     continue
@@ -242,6 +286,7 @@ def main():
         items = b._candidate_items(raw or "")
         ok = (
             reviews is not None
+            and ownership_valid
             and items is not None
             and all(b._valid_candidate_shape(x, {m["id"] for m in case["new"]}) for x in items)
             and new_count == case["new_count"]

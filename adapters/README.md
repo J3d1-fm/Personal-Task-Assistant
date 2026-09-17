@@ -250,3 +250,14 @@ are not personal commitments to negotiate. Explicit deferred decisions and
 promised owner actions remain open. Incomplete reviews retain the window for
 retry; empty/resolved batches incur no second call. Retries currently repeat both
 passes. This reduces false positives but remains model-based interpretation.
+
+In 0.18.5, transcript lines explicitly identify `OWNER -> CONTACT` and the
+reverse. Each open proposal identifies the actual ask/promise with
+`action_message_id`; code checks its Telegram author before review. Requests
+must be incoming and own commitments outgoing. Unknown senders retain the
+window; forwarded text alone cannot establish an obligation. Original action
+provenance persists across pending-card clarifications and buffer eviction.
+Resolved/accepted legacy follow-ups are suppressed before that check, preserving
+independent new requests. Reviewer approval must cite the action message.
+The code enforces direction; semantic review still decides whether an outgoing
+message is a genuine personal promise or merely a request to somebody else.

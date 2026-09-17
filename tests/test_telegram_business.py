@@ -72,7 +72,7 @@ def _allow_review(_config, prompt):
                 {
                     "source_message_id": item["source_message_id"],
                     "decision": "keep",
-                    "evidence_message_ids": [item["source_message_id"]],
+                    "evidence_message_ids": [item.get("action_message_id") or item["source_message_id"]],
                     "reason": "Unanswered synthetic request",
                 }
                 for item in proposed
@@ -167,7 +167,7 @@ def test_buffer_records_direction():
     state = _fresh_state()
     telegram_business.handle_business_update(config, state, {"business_message": _business_message(777, 1, "привет")})
     telegram_business.handle_business_update(
-        config, state, {"business_message": _business_message(777, 2, "ок, сделаю", sender_id=111)}
+        config, state, {"business_message": _business_message(777, 2, "ок, сделаю", sender_id=99)}
     )
     chat = state["chats"]["777"]
     assert chat["title"] == "Ivan Petrov"
@@ -519,8 +519,8 @@ def test_prompt_builder_marks_directions_and_sections(monkeypatch):
         "Ivan Petrov", context, pending, suggested=[9], lang="ru", min_confidence=0.6, today="2026-08-24"
     )
     assert '"Ivan Petrov"' in prompt
-    assert "#1 Собеседник: старое сообщение" in prompt
-    assert "#2 Я: ок, отправлю вечером" in prompt
+    assert "#1 CONTACT -> OWNER: старое сообщение" in prompt
+    assert "#2 OWNER -> CONTACT: ок, отправлю вечером" in prompt
     assert "[9]" in prompt
     assert "2026-08-24" in prompt
     assert prompt.index("CONTEXT (") < prompt.index("NEW MESSAGES (")

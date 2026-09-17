@@ -1,5 +1,26 @@
 Personal Task Assistant Changelog
 
+Version 0.18.5 - 2026-09-17
+
+Keep the author and recipient of Telegram requests distinct:
+- Added code-verified action_message_id provenance. A request must originate
+  from the contact; a self-commitment must originate from the verified owner.
+  An outgoing request can no longer pass as an incoming request even when the
+  extractor and reviewer both approve it. Unknown authors retain the window.
+- Replaced ambiguous first-person transcript labels with OWNER -> CONTACT and
+  CONTACT -> OWNER. Excluded forwarded text alone as proof of personal obligation.
+- Preserved original action authorship/text across pending-card clarification
+  and buffer eviction; rejected unverifiable updates without removing the card.
+- Suppressed accepted/ignored/seen/resolved legacy follow-ups before validation
+  so absent old provenance cannot stall independent new requests in the batch.
+- Required a keep verdict to cite the actual action message. Meaning still needs
+  semantic review: sender direction alone cannot distinguish a question from a promise.
+- Added twelve direction/evidence regressions plus four legacy-status cases and
+  six real-model scenarios. Full pytest 290 and Ruff passed; targeted Claude 8/8
+  and a private bounded replay passed without delivery or tracker writes.
+- Bumped local adapter version from 0.18.4 to 0.18.5. No dependency, migration,
+  hosted API change or Business permission expansion; remote CI was not run.
+
 Version 0.18.4 - 2026-09-15
 
 Review actual owner obligations before proposing cards:

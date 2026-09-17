@@ -1,3 +1,26 @@
+Version 0.18.5 — 2026-09-17
+Telegram authorship is checked in code before semantic review and delivery.
+Buffered out=true is assigned only to the verified notify owner, out=false to
+the private contact, and out=null to missing/unknown senders. Forwards carry a
+separate flag. Transcripts identify OWNER -> CONTACT / CONTACT -> OWNER.
+Open proposals bind action_message_id to their actual source group or the linked
+prior intent's evidence. request requires an incoming source; self_commitment an
+outgoing source. Unlinked mismatches/forward-only proposals are suppressed without
+a second model call. Unverifiable updates retain the window and existing card.
+Code-derived action_out/action_forwarded/action_text persist in cards and intents
+so clarifications survive buffer eviction. Legacy output falls back to the source
+anchor (or linked original anchor), never to an unrelated context message.
+Already accepted/ignored/seen/resolved follow-ups bypass validation and delivery;
+old missing provenance must not block independent new tasks. A reviewer keep must
+cite the action ID. Semantic meaning (question vs own promise) still depends on
+Claude; direction checks are not a guarantee against every false positive.
+Validation: Ruff and full pytest290 PASS, targeted real Claude8/8 PASS, exact
+bounded private replay produced zero cards. No Business messages, read receipts,
+payments or automatic changes to accepted tasks. No new dependency or migration.
+Local-only installation evidence: .local_state/author-direction-20260917/RESULT.txt.
+Hosted API unchanged; remote CI skipped for this scoped local adapter release.
+Rollback: f2fca24 plus supervised adapter restart, retaining current state/offset.
+
 Version 0.18.4 — 2026-09-15
 Candidate delivery requires two separate no-tool Claude invocations when the
 extractor proposes open actions. One review handles the whole positive batch;

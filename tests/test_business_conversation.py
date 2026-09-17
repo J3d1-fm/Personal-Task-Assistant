@@ -75,6 +75,115 @@ def test_independent_actions_keep_two_cards(calls):
     assert _run(state, [_candidate(), _candidate(2, title="Отправить отчёт")])["candidates"] == 2
 
 
+@pytest.mark.parametrize("with_prior_chatter", [False, True])
+def test_outgoing_request_cannot_become_owner_task_even_if_model_says_keep(calls, with_prior_chatter):
+    state = _fresh_state()
+    if with_prior_chatter:
+        _buffer(state, 1, "Доброе утро")
+        _run(state, [])
+    _buffer(state, 2, "Сможешь оплатить лицензию и вернуть мне расходы?", True)
+    result = _run(state, [_candidate(2)], review=lambda *_: pytest.fail("Direction mismatch needs no LLM review"))
+    assert not calls and result["suppressed"] == 1
+    assert state["chats"]["777"]["analyzed_through"] == 2
+
+
+def test_incoming_contact_promise_cannot_be_owner_commitment(calls):
+    state = _fresh_state()
+    _buffer(state, 1, "Я сам оплачу лицензию")
+    assert _run(state, [{**_candidate(), "kind": "self_commitment"}])["candidates"] == 0
+    assert not calls
+
+
+def test_explicit_owner_commitment_still_delivered(calls):
+    state = _fresh_state()
+    _buffer(state, 1, "Я сам оплачу лицензию завтра", True)
+    assert _run(state, [{**_candidate(), "kind": "self_commitment"}])["candidates"] == 1
+    card = state["candidates"]["777:1"]
+    assert card["action_message_id"] == 1 and card["action_out"] is True
+
+
+def test_action_author_is_distinct_from_current_acknowledgement(calls):
+    state = _fresh_state()
+    _buffer(state, 1, "Скинь отчёт завтра")
+    _buffer(state, 2, "Хорошо", True)
+    candidate = {**_candidate(2, evidence=[1, 2]), "action_message_id": 1}
+    assert _run(state, [candidate])["candidates"] == 1
+    assert state["candidates"]["777:2"]["action_out"] is False
+
+
+def test_model_cannot_borrow_unrelated_context_author(calls):
+    state = _fresh_state()
+    _buffer(state, 1, "Привет")
+    _run(state, [])
+    _buffer(state, 2, "Оплати, пожалуйста", True)
+    _run(state, [{**_candidate(2), "action_message_id": 1}])
+    assert not calls
+    assert state["chats"]["777"]["analyzed_through"] == 1
+
+
+def test_clarification_keeps_verified_origin_after_buffer_eviction(calls):
+    state = _fresh_state()
+    _buffer(state, 1, "Скинь отчёт")
+    _run(state, [_candidate()])
+    state["chats"]["777"]["messages"] = []
+    state = json.loads(json.dumps(state))
+    _buffer(state, 2, "Это отчёт Gamma", True)
+    _run(state, [_candidate(2, related=1, title="Отчёт Gamma")])
+    assert [method for method, _ in calls] == ["sendMessage", "editMessageText"]
+    assert state["candidates"]["777:1"]["action_message_id"] == 1
+
+
+def test_invalid_direction_on_update_preserves_existing_card(calls):
+    state = _fresh_state()
+    _buffer(state, 1, "Скинь отчёт")
+    _run(state, [_candidate()])
+    previous = deepcopy(state["candidates"])
+    _buffer(state, 2, "А ты пришли фото", True)
+    _run(state, [{**_candidate(2, related=1), "action_message_id": 2}])
+    assert state["candidates"] == previous
+    assert len(calls) == 1 and state["chats"]["777"]["analyzed_through"] == 1
+
+
+@pytest.mark.parametrize("sender", [None, 12345])
+def test_missing_or_unknown_sender_never_becomes_owner(calls, sender):
+    state = _fresh_state()
+    message = _business_message(777, 1, "Я пришлю отчёт")
+    message["from"] = {"id": sender} if sender else {}
+    b.handle_business_update(_config(), state, {"business_message": message})
+    assert state["chats"]["777"]["messages"][0]["out"] is None
+    _run(state, [{**_candidate(), "kind": "self_commitment"}])
+    assert not calls and state["chats"]["777"]["analyzed_through"] == 0
+
+
+def test_forwarded_request_does_not_establish_owner_commitment(calls):
+    state = _fresh_state()
+    message = _business_message(777, 1, "Я оплачу сегодня", sender_id=99)
+    message["forward_origin"] = {"type": "hidden_user", "sender_user_name": "Somebody"}
+    b.handle_business_update(_config(), state, {"business_message": message})
+    _run(state, [{**_candidate(), "kind": "self_commitment"}])
+    assert not calls
+
+
+def test_review_keep_must_reference_actual_action(calls):
+    state = _fresh_state()
+    _buffer(state, 1, "Отправь отчёт")
+    _buffer(state, 2, "Хорошо", True)
+    _run(state, [_candidate(evidence=[1, 2])], review=lambda *_: json.dumps({"reviews": [_review(1, "keep", [2])]}))
+    assert not calls and state["chats"]["777"]["analyzed_through"] == 0
+
+
+@pytest.mark.parametrize("status", ["accepted", "ignored", "seen", "resolved"])
+def test_legacy_nonpending_followup_cannot_stall_independent_request(calls, status):
+    state = _fresh_state()
+    _buffer(state, 2, "Хорошо, помню", True)
+    chat = state["chats"]["777"]
+    chat["intents"] = {"1": {"source_message_id": 1, "source_message_ids": [1], "status": status}}
+    _buffer(state, 3, "Ещё пришли отчёт")
+    result = _run(state, [_candidate(2, related=1), _candidate(3, title="Прислать отчёт")])
+    assert result["candidates"] == 1 and set(state["candidates"]) == {"777:3"}
+    assert chat["analyzed_through"] == 3 and chat["intents"]["1"]["status"] == status
+
+
 def test_later_clarification_updates_pending_card_and_survives_reload(calls):
     state = _fresh_state()
     _buffer(state, 1, "Оплати «бэту»")
