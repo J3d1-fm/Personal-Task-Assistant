@@ -322,7 +322,7 @@ class TrackerRequestError(RuntimeError):
     pass
 
 
-def load_config() -> AdapterConfig:
+def load_config(argv: list[str] | None = None) -> AdapterConfig:
     parser = argparse.ArgumentParser(description="Poll Telegram and create Personal Task Assistant tasks.")
     parser.add_argument("--once", action="store_true", help="poll once and exit")
     parser.add_argument("--dry-run", action="store_true", help="print payloads without writing tasks")
@@ -331,7 +331,7 @@ def load_config() -> AdapterConfig:
         default=os.getenv("TELEGRAM_ADAPTER_STATE", ".adapter_state/telegram_polling_state.json"),
         help="path for Telegram update offset state",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     token = required_env("TELEGRAM_BOT_TOKEN")
     tracker_url = os.getenv("TASK_TRACKER_URL", "http://127.0.0.1:8000").rstrip("/")
@@ -981,6 +981,10 @@ def process_update(
                 _merge_business_counts(
                     metrics, telegram_business.handle_business_update(config, business_state, update)
                 )
+            except telegram_business.business_journal.JournalWriteError:
+                # Do not acknowledge a Business update that is absent from the
+                # durable journal. The supervisor restarts with the old offset.
+                raise
             except Exception as exc:  # the business side-channel must never break polling
                 print(f"business update failed: {sanitize_error(exc, config)}", file=sys.stderr)
         return metrics
@@ -1057,6 +1061,8 @@ def main() -> int:
     business_state: dict[str, Any] | None = None
     if config.business is not None and not config.dry_run:
         business_state = telegram_business.load_state(config.business.state_path)
+        if config.business.analysis_mode == "collect_only":
+            telegram_business.initialize_journal(config, business_state)
     offset = read_offset(config.state_path)
     pending_metrics = RunMetrics()
     last_health_report_at = 0.0

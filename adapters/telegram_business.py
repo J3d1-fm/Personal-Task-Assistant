@@ -48,6 +48,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import business_journal
 import requests
 
 BUSINESS_UPDATE_TYPES = (
@@ -143,6 +144,7 @@ class BusinessConfig:
     voice_max_seconds: int
     min_confidence: float
     ignore_chat_ids: frozenset[int]
+    analysis_mode: str = "realtime"
 
 
 def _lang() -> str:
@@ -182,6 +184,9 @@ def load_business_config() -> BusinessConfig | None:
         raise SystemExit("TELEGRAM_BUSINESS_TASKS=1 requires TELEGRAM_NOTIFY_CHAT_ID (candidate cards go there)")
     if not notify_chat_id.isdecimal() or int(notify_chat_id) <= 0:
         raise SystemExit("TELEGRAM_NOTIFY_CHAT_ID must be the owner's private numeric chat id")
+    analysis_mode = os.getenv("BUSINESS_ANALYSIS_MODE", "realtime").strip().lower()
+    if analysis_mode not in {"realtime", "collect_only"}:
+        raise SystemExit("BUSINESS_ANALYSIS_MODE must be realtime or collect_only")
     raw_ignores = os.getenv("BUSINESS_IGNORE_CHAT_IDS", "")
     try:
         ignore_chat_ids = frozenset(int(item) for item in raw_ignores.split(",") if item.strip())
@@ -202,6 +207,7 @@ def load_business_config() -> BusinessConfig | None:
         voice_max_seconds=_int_env("BUSINESS_VOICE_MAX_SECONDS", 300, 0),
         min_confidence=min(1.0, _float_env("BUSINESS_MIN_CONFIDENCE", 0.6, 0.0)),
         ignore_chat_ids=ignore_chat_ids,
+        analysis_mode=analysis_mode,
     )
 
 
@@ -310,6 +316,17 @@ def _tracker_call(config: Any, method: str, path: str, payload: dict[str, Any] |
 # --- update handling ---------------------------------------------------------
 
 
+def initialize_journal(config: Any, state: dict[str, Any]) -> None:
+    if not business_journal.initialized(config.business.state_path):
+        chats = {
+            key: {**chat, "prior_intents": _recent_intents(state, key)}
+            for key, chat in state.get("chats", {}).items()
+            if int(key) not in config.business.ignore_chat_ids
+            and _owner_connection(config, state, chat.get("business_connection_id"))
+        }
+        business_journal.append_event(config.business.state_path, {"type": "baseline", "chats": chats})
+
+
 def is_business_update(update: dict[str, Any]) -> bool:
     return any(key in update for key in BUSINESS_UPDATE_TYPES)
 
@@ -339,6 +356,14 @@ def handle_business_update(config: Any, state: dict[str, Any], update: dict[str,
         return {}
     deleted = update.get("deleted_business_messages")
     if deleted is not None and _owner_connection(config, state, deleted.get("business_connection_id")):
+        if config.business.analysis_mode == "collect_only":
+            chat_id = int((deleted.get("chat") or {}).get("id") or 0)
+            if chat_id not in config.business.ignore_chat_ids:
+                business_journal.append_event(config.business.state_path, {
+                    "type": "delete", "chat_id": str(chat_id),
+                    "business_connection_id": deleted["business_connection_id"],
+                    "message_ids": deleted.get("message_ids") or [],
+                }, now=now)
         _drop_messages(state, deleted)
         return {}
     return {}
@@ -403,7 +428,7 @@ def _render_message_text(config: Any, message: dict[str, Any]) -> str | None:
     lang = _lang()
     text = str(message.get("text") or "").strip()
     if text:
-        return _shorten(text, config.business.text_limit)
+        return text if config.business.analysis_mode == "collect_only" else _shorten(text, config.business.text_limit)
     caption = str(message.get("caption") or "").strip()
     marker = None
     if message.get("voice") or message.get("video_note"):
@@ -425,7 +450,7 @@ def _render_message_text(config: Any, message: dict[str, Any]) -> str | None:
     if marker is None and not caption:
         return None
     combined = f"{marker} {caption}".strip() if marker else caption
-    return _shorten(combined, config.business.text_limit)
+    return combined if config.business.analysis_mode == "collect_only" else _shorten(combined, config.business.text_limit)
 
 
 def _transcribe_voice(config: Any, media: dict[str, Any]) -> str | None:
@@ -481,7 +506,7 @@ def _buffer_message(config: Any, state: dict[str, Any], message: dict[str, Any],
     if entry.get("business_connection_id") != message["business_connection_id"]:
         entry.update(messages=[], analyzed_through=0, failures=0, intents={})
     entry["business_connection_id"] = message["business_connection_id"]
-    if edited and message_id <= int(entry.get("analyzed_through") or 0):
+    if config.business.analysis_mode == "realtime" and edited and message_id <= int(entry.get("analyzed_through") or 0):
         return  # conservative: never re-open an already analyzed message
     # Unknown senders must not silently become the owner.
     sender = (message.get("from") or {}).get("id")
@@ -493,9 +518,15 @@ def _buffer_message(config: Any, state: dict[str, Any], message: dict[str, Any],
     reply = message.get("reply_to_message") or {}
     if reply.get("message_id"):
         record["reply_to_message_id"] = reply["message_id"]
-        record["reply_text"] = _shorten(str(reply.get("text") or reply.get("caption") or ""), 400)
+        reply_text = str(reply.get("text") or reply.get("caption") or "")
+        record["reply_text"] = reply_text if config.business.analysis_mode == "collect_only" else _shorten(reply_text, 400)
     if message.get("date"):
         record["sent_at"] = message["date"]
+    if config.business.analysis_mode == "collect_only":
+        business_journal.append_event(config.business.state_path, {
+            "type": "upsert", "chat_id": str(chat_id), "title": entry["title"],
+            "business_connection_id": entry["business_connection_id"], "message": record,
+        }, now=now)
     messages = entry["messages"]
     for index, existing in enumerate(messages):
         if int(existing.get("id") or 0) == message_id:
@@ -569,6 +600,8 @@ def tick(
     business = config.business
     if business is None:
         return counts
+    if business.analysis_mode == "collect_only":
+        return counts  # Collection never invokes an LLM or sends candidate cards.
     current = time.time() if now is None else now
     _prune(state, current)
     due: list[str] = []

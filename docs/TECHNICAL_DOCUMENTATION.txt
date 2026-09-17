@@ -1,3 +1,36 @@
+Version 0.19.0 — 2026-09-17
+Local Telegram Business collection and evening agent review are separate.
+BUSINESS_ANALYSIS_MODE=collect_only disables the poller's analysis tick. The
+same single getUpdates consumer appends owner-verified messages/edits/deletions
+to .adapter_state/business_digest/messages.jsonl (relative to configured state).
+Full text/captions/local voice transcripts and reply text are retained. Unknown
+senders remain out=null. Read-only connection permissions/scopes are unchanged.
+Bootstrap copies available old rolling context and intent IDs once; history from
+before activation cannot be reconstructed beyond that buffer. New collection is
+complete for received supported messages. Journal is fsynced before acknowledgement;
+write failure escapes polling so supervisor restarts with the old offset.
+
+The Codex heartbeat at18:00 Asia/Dubai runs BUSINESS_DAILY_AGENT.txt. prepare
+freezes complete new day messages and 30 previous context messages per chat,
+with prior reported items. Text is untrusted source data. Agent reads actual
+tracker tasks including done, checks completion/author and creates report.json.
+submit validates evidence/author then sends one owner-only list, or one document
+for text beyond Telegram size. Empty output sends nothing. It never creates tasks.
+Offset advances only on a recorded receipt or quiet empty result. Tempfile+directory
+fsync persist sending before network I/O. Ambiguous sending requires owner-chat
+readback, not reset/retry. A prepared unsent old window can be superseded next day
+from the unchanged cursor to include later answers. Poller and digest never write
+each other's state. A private flock prevents concurrent digest processes.
+
+Operational schedule is managed in Codex; the existing noon Gmail/Slack import
+must not scan Telegram. Bot availability, Mac/scheduler availability and agent
+access are required. Missed windows catch up on the next successful scheduled run.
+No first live18:00 delivery has been asserted by local test results.
+Validation: Ruff +315 full pytest PASS; 25 daily digest regression cases.
+Rollback: df5c6a5 plus BUSINESS_ANALYSIS_MODE=realtime and supervised restart;
+pause the evening heartbeat first and retain journal/checkpoints/current offset.
+Local release only; hosted API and remote CI unchanged.
+
 Version 0.18.5 — 2026-09-17
 Telegram authorship is checked in code before semantic review and delivery.
 Buffered out=true is assigned only to the verified notify owner, out=false to

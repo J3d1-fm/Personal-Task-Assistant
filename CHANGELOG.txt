@@ -1,5 +1,35 @@
 Personal Task Assistant Changelog
 
+Version 0.19.0 - 2026-09-17
+
+Daily Telegram conversation review:
+- Added BUSINESS_ANALYSIS_MODE=collect_only. The existing read-only Business
+  poller now journals messages, edits and deletions without daytime model calls
+  or individual candidate notifications. Realtime remains an explicit fallback.
+- Added a private durable journal with full text, captions, local voice transcripts,
+  verified author direction and reply references. Its history is independent of
+  the short rolling buffer. Interrupted bootstrap/writes recover before polling
+  acknowledges messages; directory/file permissions are 0700/0600.
+- Added automation/business_digest.py prepare/submit/status and the scheduled
+  agent contract BUSINESS_DAILY_AGENT.txt. A daily 18:00 Asia/Dubai snapshot gives
+  the tracker agent full new conversations plus context and prior reported items.
+  The agent compares existing tracker tasks and proposes only remaining owner work.
+- Delivered candidates as one numbered owner-only list, or one text document when
+  long. Empty results stay quiet. No automatic task creation or work-chat replies.
+  Source author/evidence checks run before delivery. Durable pre-send state blocks
+  automatic retries after uncertain delivery; receipts advance the cursor once.
+- Allowed missed unsent days to be re-evaluated with later answers. Kept the
+  daytime inbox import restricted to its other sources to avoid Telegram duplicates.
+
+Validation and release:
+- Added 25 deterministic collection/snapshot/delivery tests, including long-message
+  completions, partial bootstrap, author direction, revoked access and fsync failure.
+  Ruff and the complete 315-test local suite passed; no real test messages sent.
+- Updated adapter, automation and TXT technical documentation. No dependency,
+  database migration, new polling consumer or hosted API deployment.
+- Bumped the local app version from 0.18.5 to 0.19.0. Remote CI skipped for this
+  local adapter release; keep current offsets/journal when rolling back behavior.
+
 Version 0.18.5 - 2026-09-17
 
 Keep the author and recipient of Telegram requests distinct:

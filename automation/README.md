@@ -194,3 +194,27 @@ Tests: `tests/test_daily_ritual.py` (digest + spoken script + delivery),
 (backend selection + headless isolation flags), `tests/test_notify.py`
 (chunking, buttons, redaction), `tests/test_watch.py` (reminder stamping,
 review announcements, work gating) — all offline, no API keys needed.
+
+
+## Telegram evening task list (0.19.0)
+
+This is separate from the board ritual above. The existing Business poller runs
+with `BUSINESS_ANALYSIS_MODE=collect_only`; a Codex heartbeat at18:00 Asia/Dubai
+follows `BUSINESS_DAILY_AGENT.txt`. It calls:
+
+```bash
+.venv/bin/python automation/business_digest.py prepare
+# Agent reads the returned private manifest/conversations, deduplicates against
+# tracker tasks including done, and writes its source-grounded report.json.
+.venv/bin/python automation/business_digest.py submit --report /absolute/private/report.json
+.venv/bin/python automation/business_digest.py status
+```
+
+The helper itself has no model calls. One list is sent only when remaining owner
+actions exist; no tracker tasks are automatically added. Full-day messages live
+in a private append-only journal, independently of the short live chat buffer.
+Edits/deletions are folded before analysis. Data after18:00 stays for the next day;
+missed unsent windows catch up with later context. Delivery is receipt/checkpoint
+based; uncertain sends require manual readback and are never blindly retried.
+No second getUpdates consumer, Telethon scanner, daytime cards or work-chat writes.
+Schedule through Codex automation tools; exclude Telegram from other inbox imports.

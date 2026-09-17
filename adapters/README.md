@@ -261,3 +261,22 @@ Resolved/accepted legacy follow-ups are suppressed before that check, preserving
 independent new requests. Reviewer approval must cite the action message.
 The code enforces direction; semantic review still decides whether an outgoing
 message is a genuine personal promise or merely a request to somebody else.
+
+
+### Daily collection mode (0.19.0)
+
+Set `BUSINESS_ANALYSIS_MODE=collect_only` in the local poller's environment and
+restart its existing supervisor. This bypasses all realtime classification/card
+creation; the single poller keeps a private durable journal next to Business state.
+It includes full text, captions, local voice transcripts, edits, deletions and
+verified owner/contact direction. No work-chat replies or read receipts are added.
+Old context is bootstrapped from the available buffer; earlier missing history
+cannot be recovered. `realtime` remains the default for unconfigured installations.
+
+The 18:00 Asia/Dubai Codex heartbeat follows
+[`BUSINESS_DAILY_AGENT.txt`](../automation/BUSINESS_DAILY_AGENT.txt), reads whole
+collected conversations and existing tasks, then submits one owner-only candidate
+list. Empty lists send nothing, and long lists use one document. Tasks are not
+created automatically. Avoid running another Telegram importer alongside this.
+A send with uncertain outcome stays blocked for readback rather than resending.
+Keep journal/checkpoints when restarting or rolling back; they contain private data.
