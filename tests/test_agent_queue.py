@@ -80,3 +80,5 @@ def test_claim_ignores_non_backlog_codex_tasks(client, api_headers, make_task):
     assert response.status_code == 404
     refreshed = client.get("/api/agent/queue?assignee=codex", headers=api_headers).json()["tasks"]
     assert [item["id"] for item in refreshed] == [task["id"]]
+    summary = client.get("/api/agent/queue/summary", headers=api_headers).json()
+    assert summary["codex_ready"] == 0

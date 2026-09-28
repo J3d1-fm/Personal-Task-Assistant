@@ -328,3 +328,13 @@ The worker loop is atomic claim → actual work → atomic report to human revie
 `POST /api/agent/tasks/{task_id}/report` preserves concurrent notes and refuses
 to reopen a task the human already closed. See [API](docs/API.md) and
 [MCP](docs/MCP.md) for the contract and conflict handling.
+
+### Evidence-based Codex autonomy (0.20.0)
+
+The existing Codex runner can execute work with its project tools and independently
+verify eligible completed tasks before automatic closure. See
+`automation/AUTONOMY_RUNBOOK.txt` and `automation/TASK_INTAKE_RUBRIC.txt`.
+The optional MCP-only worker remains restricted and finishes at waiting_review.
+Automatic closure requires fresh independent evidence and the exact reviewed
+card revision; human decisions, approvals and partial outcomes stay open.
+Explicit `due_at:null` preserves the absence of a source deadline.

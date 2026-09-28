@@ -547,7 +547,9 @@ async def task_assistant_create_task(params: CreateTaskInput) -> str:
         (409 conflict when the external_id already exists).
     """
     try:
-        task = await _request("POST", "/api/agent/tasks", body=params.model_dump(exclude_none=True, mode="json"))
+        body = params.model_dump(exclude_unset=True, mode="json")
+        body.setdefault("origin", params.origin.value)
+        task = await _request("POST", "/api/agent/tasks", body=body)
     except Exception as exc:
         return _error_text(exc)
     return _task_json(task)
@@ -683,7 +685,7 @@ async def task_assistant_ingest_context(params: IngestContextInput) -> str:
     """
     try:
         result = await _request(
-            "POST", "/api/agent/ingest/context", body=params.model_dump(exclude_none=True, mode="json")
+            "POST", "/api/agent/ingest/context", body=params.model_dump(exclude_unset=True, mode="json")
         )
     except Exception as exc:
         return _error_text(exc)

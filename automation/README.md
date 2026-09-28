@@ -218,3 +218,14 @@ missed unsent windows catch up with later context. Delivery is receipt/checkpoin
 based; uncertain sends require manual readback and are never blindly retried.
 No second getUpdates consumer, Telethon scanner, daytime cards or work-chat writes.
 Schedule through Codex automation tools; exclude Telegram from other inbox imports.
+
+## Full Codex execution and independent closure (0.20.0)
+
+The existing desktop Codex heartbeat follows AUTONOMY_RUNBOOK.txt, using its
+actual project tools. TASK_INTAKE_RUBRIC.txt is shared with Gmail/Slack import
+and Telegram daily candidate review. Keep the MCP-only worker's tool restriction.
+Only a separate reviewer plus parent validation may submit a fresh JSON report
+through verify_completion.py. Failed or subjective reviews remain open; only
+codex-owned waiting_review cards can auto-close. No new schedule or daemon is
+needed. The operating schedule remains daily13:00 Dubai with at most3 claims
+and5 reviews per sweep. See docs/API.md for the protected closure contract.

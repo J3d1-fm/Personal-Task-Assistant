@@ -1,3 +1,50 @@
+Version 0.20.0 — 2026-09-28
+
+Execution uses the existing persistent Codex heartbeat and its actual project
+capabilities, bounded to3 successful claims and5 independent reviews per sweep.
+AUTONOMY_RUNBOOK.txt governs execution/verification; TASK_INTAKE_RUBRIC.txt
+specifies author/addressee, outstanding outcome, acceptance, priority evidence,
+deadline provenance and dependency checks. Telegram remains proposal-only.
+
+POST /api/agent/tasks/{id}/verify accepts AgentVerification: exact updated_at,
+fresh checked_at (<=15min), reviewer identity, eligible category and passed
+criterion/source/observation records. It requires no remaining work/human approval.
+SQLite uses conditional UPDATE; Firestore checks revision/status/owner inside a
+transaction. Only codex + waiting_review becomes done with completed_at and an
+appended JSON audit note. Stale state/duplicate returns409; invalid evidence422.
+The server trusts the authenticated verifier's factual attestation; it does not
+cryptographically prove independent identity or query evidence sources itself.
+Worker MCP exposes no verify operation. No task schema/migration changes.
+
+Queue codex_ready now counts only backlog, matching the atomic claim contract.
+Existing in_progress cards may be legitimate external waiting, not new work.
+
+Explicit due_at:null means no source deadline in REST, context ingest and MCP.
+Omission retains the old priority estimate; existing card deadlines are untouched.
+The CLI submitter validates a private JSON report, invokes the existing tracker.sh
+helper, checks the returned ID/status, and never retries ambiguous writes.
+Private .local_state excluded from source/build uploads.
+
+Validation: Ruff PASS;336 full tests PASS; MCP stdio10/10 + claim/report PASS on
+isolated SQLite. Independent review identified MCP null loss; fixed and retested.
+Firestore transaction behavior has unit coverage; live races were not induced.
+Rollback: previous source0c11fd5, disable new automation/runbook references first,
+then restore Cloud Run revision personal-task-tracker-00023-d5g. Retain audit notes
+and journals. A code rollback does not reopen verified tasks; review those IDs
+individually if a factual correction is needed. Runtime evidence: Cloud Run personal-task-tracker-00024-pen now serves100%.
+Tagged pre-traffic probe and primary URL both expose0.20.0; unauthenticated tasks
+return401 and a valid verify request for an absent task returns404 without writes.
+Existing Codex runner/import prompts were updated via automation_update and read
+back exactly with schedules/targets/notification preferences preserved. Telegram
+contract reads the shared rubric. A real existing ingestion-verification task was
+independently checked, parent-validated and closed through the new endpoint;
+separate GET confirmed done, completed_at and exactly one audit note. No test
+messages were sent. Other review cards were not auto-closed in this manual pass.
+The next full scheduled sweep is still a separate operational observation.
+Local evidence and automation rollback copies: .local_state/autonomy-20260928/.
+Remote GitHub CI/public release were not run; this operational rollout used local
+full checks, independent review and staged Cloud Run build/route probes.
+
 Version 0.19.0 — 2026-09-17
 Local Telegram Business collection and evening agent review are separate.
 BUSINESS_ANALYSIS_MODE=collect_only disables the poller's analysis tick. The

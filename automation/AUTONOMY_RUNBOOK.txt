@@ -1,0 +1,81 @@
+Personal Task Assistant autonomy — 0.20.0 (2026-09-28)
+
+Authority: Filipp requested real task execution, better intake/priorities and
+independent automatic verification with closure on 2026-09-28. This explicitly
+extends the old human-only completion rule ONLY for the verifier path below.
+All account, external-send, purchase, access, deployment and signing authorization
+rules remain in force. Finishing a task does not authorize its external actions.
+
+Runtime: use the existing persistent Codex runner, whose project tools can perform
+real work. The optional MCP-only Claude/API worker remains restricted and cannot
+act as this verifier. Do not start another daemon, duplicate schedule or consumer.
+Read TASK_INTAKE_RUBRIC.txt in this directory. Use the canonical helper:
+/Users/phil/CodexProjects/Personal Projects Codex/scripts/tracker.sh
+and the existing TRACKER_AGENT_RUNBOOK.txt for transport/error handling.
+This runbook supersedes its human-only closure paragraph for eligible verification.
+
+Each scheduled sweep (keep the existing daily schedule and notification policy):
+1. contract + summary + queue; check live OpenAPI for POST /api/agent/tasks/{task_id}/verify
+   separately. Missing verify disables only closure, not compatible claim/work/report.
+   Read the previous automation journal. Bound this run to 3 claims and 5 reviews.
+2. Inspect sources for the most urgent ready work; identify expected outcome, done
+   criteria, tools, account and dependency. Never invent missing scope. Atomically
+   claim before doing work. Claim may select a different task: re-read its context.
+3. Use the actual tools to produce the requested outcome. Read project AGENTS,
+   follow version/testing rules, preserve drafts and artifacts in the target project.
+   Run relevant validation. A note describing how to do it is not execution.
+   Absence of one connector is not absence of all supported project tools; try the
+   documented available route once. Respect external action approvals already given.
+4. Finish to waiting_review only when the requested outcome was actually delivered.
+   Report WHAT/HOW/VERIFY/REMAINS, exact artifact/source IDs and acceptance criteria.
+   For partial work or an unapproved remaining send/deployment, use blocked with
+   achieved work, exact remaining step and actor. Do not reset existing in_progress.
+5. Review fresh results AND older codex-owned waiting_review tasks (GET queue with
+   status=waiting_review&assignee=codex&limit=100). Prioritize new/changed cards;
+   keep last reviewed ID+updated_at and next external check time in the automation
+   journal so an unchanged human-review task is not re-investigated every run.
+   An unchanged card with time-dependent external evidence may be checked when its
+   next check is due. Limit reviews to 5 per sweep; rotate by last reviewed time.
+
+Independent verification and automatic closure:
+- Spawn a fresh independent review subagent for one bounded batch, read-only.
+  It must not be the worker, must not trust the worker's report as evidence, and
+  must read original task/source and actually inspect the output or current system.
+  Provide task ID and exact updated_at, requirements and result locations; do not
+  tell it the desired verdict. No tracker writes or external sends by the reviewer.
+  If independent review is unavailable, retain waiting_review.
+- For every criterion return PASS / FAIL / NEEDS_HUMAN, exact evidence location,
+  observed state, checked_at UTC and what remains. No auto-close for subjective
+  acceptance, decisions, pending approvals, legal/financial judgement, promises,
+  unavailable evidence, partial outcomes or other people's future actions.
+  Mere file existence, a green build, a sent message, a submitted upload or a
+  worker saying done is insufficient when the requested outcome goes further.
+- Eligible categories: local_artifact (open and inspect contents against the ask),
+  code_validation (checks AND requested delivery state verified), authoritative_state
+  (actual requested state from its system of record). Only codex waiting_review.
+  Human-owned cards and in_progress work remain outside auto-close.
+- Parent validates review evidence itself: check referenced artifact/source exists
+  and observations support every original criterion. If any cannot be validated,
+  do not submit. User-requested independent review of complex external work still
+  applies even when auto-close is ineligible.
+- Only on complete PASS write a private0600 JSON file matching AgentVerification
+  in app/schemas.py. reviewer identifies the fresh review session; independent_review
+  and all_requirements_met true; human_approval_required false; remaining_work empty;
+  checks list each criterion/source/observed/passed=true. report explains the verdict.
+  expected_updated_at is the original reviewed revision, NEVER refreshed merely to
+  defeat a conflict. checked_at is the actual verification time, not submission time.
+- Submit via .venv/bin/python automation/verify_completion.py ID --report FILE.
+  This uses only the canonical helper and the protected verify endpoint. The server
+  closes atomically and appends an audit record only if owner/status/revision match.
+  409: reread and review again later. Uncertain write: read task once, no blind retry.
+  Never fall back to PATCH done or triage done. An authenticated verifier is trusted
+  to check facts; the API validates structure/concurrency, not remote facts or model
+  independence. The worker is not given this endpoint through its restricted MCP.
+- FAIL: keep review with findings in this run's journal; request repair in a later
+  authorized run, never silently close or restart an already-owned task. NEEDS_HUMAN:
+  ask only the concrete unresolved decision. Deduplicate against prior notices.
+
+Record claims, verified work, closures, declined reviews and real blockers in the
+existing automation journal. Stay quiet on unchanged state. Notify briefly in
+Russian only for meaningful progress, new failure or a needed decision. Verified
+closure is meaningful progress; aggregate it once per run. No double Telegram send.

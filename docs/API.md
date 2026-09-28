@@ -360,3 +360,41 @@ workers must report only the task they acquired through the atomic claim.
 This is the main project's report contract. It does not accept the separate
 legacy parallel-agent branch's agent_id/run_id payload, and does not introduce
 `/api/agent/parallel/claim`.
+
+## Independent verified completion (0.20.0)
+
+`POST /api/agent/tasks/{task_id}/verify` uses the existing API authentication.
+It is for a trusted independent verifier, not the worker's finish tool. Body:
+
+```json
+{
+  "expected_updated_at": "<exact updated_at from the reviewed TaskRead>",
+  "checked_at": "<actual UTC verification time>",
+  "reviewer": "<independent review session identity>",
+  "category": "local_artifact",
+  "independent_review": true,
+  "all_requirements_met": true,
+  "human_approval_required": false,
+  "remaining_work": "",
+  "checks": [{"criterion": "<original acceptance criterion>",
+              "source": "<artifact path or authoritative record>",
+              "observed": "<actual observation>", "passed": true}],
+  "report": "<30-4000 character evidence-based verdict>"
+}
+```
+
+Categories are `local_artifact`, `code_validation`, `authoritative_state`.
+Evidence must be at most 15 minutes old and after the reviewed task revision.
+The atomic mutation requires codex + waiting_review + matching updated_at;
+otherwise 409. Missing task:404; invalid evidence shape:422; success returns
+TaskRead with done/completed_at and an appended verified_completion audit note.
+Do not refresh expected_updated_at to bypass a conflict. Reread/review instead.
+Remote evidence and model independence are attested by the authenticated caller;
+the server cannot prove them. The restricted worker MCP has no verify tool.
+
+As of0.20.0, explicit `due_at:null` on creation means no deadline. This survives
+context ingestion and MCP creation. Omitting due_at still estimates from priority
+for compatibility. Importers must use null when the source gives no deadline.
+
+`codex_ready` now counts only codex-owned backlog tasks, which can be claimed;
+already in_progress tasks are active but are not new claimable work.

@@ -3,7 +3,7 @@ from enum import StrEnum
 from typing import Literal
 from urllib.parse import urlparse
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.models import (
     IngestionDecisionActor,
@@ -68,6 +68,40 @@ class AgentWorkReport(BaseModel):
     @classmethod
     def strip_report(cls, value):
         return value.strip() if isinstance(value, str) else value
+
+
+class CompletionCheck(BaseModel):
+    model_config = {"extra": "forbid", "str_strip_whitespace": True}
+    criterion: str = Field(min_length=10, max_length=600)
+    source: str = Field(min_length=5, max_length=2000)
+    observed: str = Field(min_length=10, max_length=2000)
+    passed: Literal[True]
+
+
+class AgentVerification(BaseModel):
+    """Attestation from a trusted verifier, not proof supplied by the worker."""
+    model_config = {"extra": "forbid", "str_strip_whitespace": True}
+    expected_updated_at: datetime
+    checked_at: datetime
+    reviewer: str = Field(min_length=3, max_length=160)
+    category: Literal["local_artifact", "code_validation", "authoritative_state"]
+    independent_review: Literal[True]
+    all_requirements_met: Literal[True]
+    human_approval_required: Literal[False]
+    remaining_work: Literal[""]
+    checks: list[CompletionCheck] = Field(min_length=1, max_length=20)
+    report: str = Field(min_length=30, max_length=4000)
+
+    @model_validator(mode="after")
+    def fresh_verification(self):
+        self.expected_updated_at = _as_utc(self.expected_updated_at)
+        self.checked_at = _as_utc(self.checked_at)
+        age = datetime.now(timezone.utc) - self.checked_at
+        if age < timedelta(minutes=-1) or age > timedelta(minutes=15):
+            raise ValueError("Verification must be fresh (within 15 minutes), not in the future")
+        if self.checked_at < self.expected_updated_at:
+            raise ValueError("Verification must follow the task revision being reviewed")
+        return self
 
 
 class TaskRead(TaskBase):

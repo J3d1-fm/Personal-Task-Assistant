@@ -20,3 +20,5 @@ automation/.watch_state.json
 .triage/
 evals/*.db
 tests/
+
+.local_state/

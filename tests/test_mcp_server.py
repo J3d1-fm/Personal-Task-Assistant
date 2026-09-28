@@ -246,3 +246,15 @@ def test_claim_budget_ignored_outside_worker_mode(monkeypatch):
     run(mcp_mod.task_assistant_create_task(mcp_mod.CreateTaskInput(title="free claim", assignee="codex")))
     answer = run(mcp_mod.task_assistant_claim_task(mcp_mod.EmptyInput()))
     assert json.loads(answer)["status"] == "in_progress"
+
+
+def test_explicit_null_deadline_survives_mcp_creation_and_ingest():
+    created = json.loads(run(mcp_mod.task_assistant_create_task(
+        mcp_mod.CreateTaskInput(title="No source deadline", due_at=None)
+    )))
+    assert created["due_at"] is None
+    run(mcp_mod.task_assistant_ingest_context(mcp_mod.IngestContextInput(
+        origin="email", tasks=[{"title": "Imported without deadline", "due_at": None}]
+    )))
+    tasks = run(mcp_mod._request("GET", "/api/tasks"))
+    assert all(task["due_at"] is None for task in tasks)

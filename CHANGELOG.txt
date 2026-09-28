@@ -1,5 +1,40 @@
 Personal Task Assistant Changelog
 
+Version 0.20.0 - 2026-09-28
+
+Evidence-based autonomy:
+- Added a shared intake rubric for actual owner obligations, remaining outcomes,
+  acceptance criteria and evidence-based priorities. Bound the Telegram daily
+  review and existing Codex runner/import schedules to the shared instructions.
+- Preserved explicit due_at:null as no source deadline through REST, context
+  ingestion and MCP; omitted deadlines keep the legacy priority-based estimate.
+- Counted only codex backlog as ready, excluding already-running/waiting work.
+- Defined real execution through the existing fully tooled Codex worker, with
+  bounded claims and verified artifacts. Partial work no longer qualifies as
+  completed work in the restricted Claude/API worker instructions.
+- Added POST /api/agent/tasks/{task_id}/verify for trusted independent reviewers.
+  Fresh criterion-level evidence, no remaining work and no required human approval
+  are mandatory. SQLite conditional updates and Firestore transactions close only
+  the exact reviewed revision of a codex-owned waiting_review task. Audit evidence
+  is appended; conflicts, stale reports and repeated closure are rejected.
+- Kept the worker MCP finish operation at waiting_review. The independent Codex
+  reviewer checks actual sources; its parent validates findings before closure.
+  API validation does not itself establish factual correctness or independence.
+- Added a file-based verification submitter using the existing credential-caching
+  tracker helper; uncertain writes are never automatically retried.
+- Excluded private .local_state from cloud source uploads and Docker context.
+
+Validation and rollout:
+- Ruff and 336 local tests passed, including REST/MCP deadline propagation,
+  concurrent review edits, stale/invalid evidence and SQLite/Firestore closure.
+- Real MCP stdio evaluation passed 10/10 and claim/report handoff on isolated SQLite.
+- Independent review found missing MCP null propagation; fixed and regression-tested.
+- Deployed0.20.0 through a no-traffic staging revision, verified authentication
+  and API, then promoted it. Updated/read back the existing automation prompts.
+- Independently verified and closed one existing task through the protected
+  endpoint; separate readback confirmed one audit note and completed_at.
+- No dependency, database migration or new daemon. Bumped 0.19.0 to 0.20.0.
+
 Version 0.19.0 - 2026-09-17
 
 Daily Telegram conversation review:

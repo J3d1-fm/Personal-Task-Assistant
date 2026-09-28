@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.models import Task, TaskStatus, utc_now
-from app.schemas import AgentWorkReport, TaskCreate, TaskRead, TaskUpdate
+from app.schemas import AgentVerification, AgentWorkReport, TaskCreate, TaskRead, TaskUpdate
 
 DEFAULT_DUE_DAYS_BY_PRIORITY = {
     1: 1,
@@ -28,6 +28,19 @@ class TaskReportConflictError(Exception):
 def work_report_note(report: str) -> str:
     stamp = utc_now().strftime("%Y-%m-%d %H:%M")
     return f"\n\n— {stamp} (work): {report}"
+
+
+def verification_note(payload: AgentVerification) -> str:
+    return "\n\n— (verified_completion): " + payload.model_dump_json()
+
+
+def verify_revision(task: TaskRead, payload: AgentVerification) -> None:
+    revision = task.updated_at
+    if revision.tzinfo is None:
+        revision = revision.replace(tzinfo=timezone.utc)
+    if (task.status != TaskStatus.waiting_review or task.assignee != "codex"
+            or revision != payload.expected_updated_at):
+        raise TaskReportConflictError("Task changed or is not codex-owned waiting_review; verify again, never reset.")
 
 
 class DuplicateExternalIdError(Exception):
@@ -65,6 +78,9 @@ class TaskStore(Protocol):
     def report_task(self, task_id: int, payload: AgentWorkReport) -> TaskRead | None:
         ...
 
+    def verify_task(self, task_id: int, payload: AgentVerification) -> TaskRead | None:
+        ...
+
     def try_claim(self, task_id: int) -> TaskRead | None:
         ...
 
@@ -83,7 +99,9 @@ def task_to_read(task: Task) -> TaskRead:
 
 
 def apply_create_defaults(payload: TaskCreate, *, now: datetime | None = None) -> TaskCreate:
-    if payload.due_at is not None:
+    # Explicit null means the source supplies no deadline; omission retains
+    # the legacy priority-based estimate for existing clients.
+    if "due_at" in payload.model_fields_set:
         return payload
     current = now or utc_now()
     estimate_days = DEFAULT_DUE_DAYS_BY_PRIORITY.get(payload.priority, DEFAULT_DUE_DAYS_BY_PRIORITY[3])
@@ -172,6 +190,25 @@ class SqliteTaskStore:
             if self.get_task(task_id) is None:
                 return None
             raise TaskReportConflictError("Task must still be assigned to codex and in_progress; reread it before acting.")
+        self.db.commit()
+        self.db.expire_all()
+        return self.get_task(task_id)
+
+    def verify_task(self, task_id: int, payload: AgentVerification) -> TaskRead | None:
+        now = utc_now()
+        result = self.db.execute(
+            update(Task)
+            .where(Task.id == task_id, Task.status == TaskStatus.waiting_review,
+                   Task.assignee == "codex", Task.updated_at == payload.expected_updated_at)
+            .values(description=func.coalesce(Task.description, "") + verification_note(payload),
+                    status=TaskStatus.done, completed_at=now, updated_at=now)
+            .execution_options(synchronize_session=False)
+        )
+        if result.rowcount != 1:
+            self.db.rollback()
+            if self.get_task(task_id) is None:
+                return None
+            raise TaskReportConflictError("Task changed or is not codex-owned waiting_review; verify again, never reset.")
         self.db.commit()
         self.db.expire_all()
         return self.get_task(task_id)
@@ -423,6 +460,27 @@ class FirestoreTaskStore:
             return TaskRead.model_validate(data)
 
         return report(self.client.transaction())
+
+    def verify_task(self, task_id: int, payload: AgentVerification) -> TaskRead | None:
+        ref = self.collection.document(str(task_id))
+
+        @firestore.transactional
+        def verify(transaction: firestore.Transaction) -> TaskRead | None:
+            snapshot = ref.get(transaction=transaction)
+            if not snapshot.exists:
+                return None
+            data = snapshot.to_dict() or {}
+            verify_revision(TaskRead.model_validate(data), payload)
+            now = utc_now()
+            changes = {
+                "description": (data.get("description") or "") + verification_note(payload),
+                "status": "done", "completed_at": now, "updated_at": now,
+            }
+            transaction.update(ref, changes)
+            data.update(changes)
+            return TaskRead.model_validate(data)
+
+        return verify(self.client.transaction())
 
     def try_claim(self, task_id: int) -> TaskRead | None:
         ref = self.collection.document(str(task_id))

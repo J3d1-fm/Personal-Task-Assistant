@@ -20,6 +20,7 @@ from app.models import TaskAssignee, TaskStatus
 from app.schemas import (
     AgentQueueRead,
     AgentQueueSummary,
+    AgentVerification,
     AgentWorkReport,
     ContextIngest,
     ContextIngestResult,
@@ -252,6 +253,22 @@ def report_agent_task(
     return task
 
 
+@app.post("/api/agent/tasks/{task_id}/verify", response_model=TaskRead, dependencies=[Depends(require_api_key_or_user)])
+def verify_agent_task(
+    task_id: int, payload: AgentVerification, background_tasks: BackgroundTasks, db: Session = Depends(get_db),
+) -> TaskRead:
+    store = get_task_store(db)
+    previous = store.get_task(task_id)
+    try:
+        task = store.verify_task(task_id, payload)
+    except TaskReportConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if task is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    background_tasks.add_task(record_task_event, "completed", task, previous=previous, note="verified_completion")
+    return task
+
+
 @app.delete("/api/tasks/{task_id}", dependencies=[Depends(require_api_key_or_user)])
 def delete_task(task_id: int, background_tasks: BackgroundTasks, db: Session = Depends(get_db)) -> dict[str, bool]:
     store = get_task_store(db)
@@ -340,7 +357,7 @@ def ingest_context(
     duplicates: list[TaskRead] = []
     store = get_task_store(db)
     for item in payload.tasks:
-        data = item.model_dump()
+        data = item.model_dump(exclude_unset=True)
         data["origin"] = payload.origin
         data["source_name"] = data.get("source_name") or payload.source_name
         data["source_url"] = data.get("source_url") or payload.source_url
@@ -616,7 +633,7 @@ def _is_codex_ready(task: TaskRead) -> bool:
     return (
         _is_active(task)
         and task.assignee == TaskAssignee.codex
-        and task.status in {TaskStatus.backlog, TaskStatus.in_progress}
+        and task.status == TaskStatus.backlog
     )
 
 

@@ -110,3 +110,10 @@ must still be `codex` + `in_progress`. Concurrent notes are retained, and a huma
 close/reassignment or repeated finish returns a conflict. Read the task before
 deciding the next action; do not reopen it to force completion. This tool is not
 idempotent. Inputs and the successful response shape remain unchanged.
+
+### Explicit absent deadlines (0.20.0)
+
+Create and context-ingest preserve explicitly supplied `due_at:null`; an omitted
+field still requests the server's legacy priority-based estimate. MCP creation
+retains its default origin=codex. The independent verify REST endpoint is not
+exposed to the restricted worker; finish still hands off to waiting_review.

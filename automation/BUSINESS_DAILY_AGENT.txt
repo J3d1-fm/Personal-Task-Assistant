@@ -4,6 +4,9 @@ Run once a day at18:00 Asia/Dubai. The Business bot collects messages locally
 through the existing read-only connection throughout the day; it does not run
 Claude or send real-time candidate cards in collect_only mode.
 
+Before analysis read automation/TASK_INTAKE_RUBRIC.txt for ownership, completion,
+acceptance criteria and evidence-based priorities. Keep this digest proposal-only.
+
 1. From /Users/phil/CodexProjects/Personal-Task-Assistant run:
    .venv/bin/python automation/business_digest.py prepare
    This is local read/export only, with no model or Telegram/Tracker writes.
