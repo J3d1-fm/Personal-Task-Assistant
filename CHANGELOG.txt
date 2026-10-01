@@ -1,5 +1,28 @@
 Personal Task Assistant Changelog
 
+Version 0.20.1 - 2026-10-01
+
+Source-bound Telegram explanations:
+- Replaced free-form model details with one or two short verbatim source excerpts
+  and message IDs. Realtime proposals and the evening digest use one shared gate
+  that verifies exact source text, selected IDs and the original action citation.
+- Kept short actionable titles and literal term/deadline clarifications. Adjacent
+  chatter can no longer acquire generated causal glue in the explanation. Only
+  whitespace is normalized; case, punctuation and words must match the source.
+- Kept legacy reports usable through a bounded quote of the verified action.
+  Added that action automatically when a clarification cites only one new excerpt.
+  Invalid explicit quotes retain the analysis window or reject digest submission
+  before delivery. Existing semantic review, owner confirmation, read-only rights,
+  no-tool classification and single consumer remain unchanged.
+- Added 16 deterministic regressions and two real-model synthetic scenarios for
+  adjacent noncausal remarks versus an explicitly stated cause. The live eval also
+  checks pure evening validation/rendering without sending or reading real chats.
+- Passed Ruff, all352 local tests and4/4 targeted real Claude synthetic cases,
+  including explicit term clarification and continuation of a pending proposal.
+- Updated adapter, automation, evaluation and TXT technical documentation.
+- Bumped the app version from 0.20.0 to 0.20.1. Local change only: no dependency,
+  migration, poller restart, hosted deploy, GitHub push or external test message.
+
 Version 0.20.0 - 2026-09-28
 
 Evidence-based autonomy:

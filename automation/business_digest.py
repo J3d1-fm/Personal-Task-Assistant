@@ -195,12 +195,13 @@ def validate_items(window: dict, items: list) -> list[dict]:
         item["source_message_id"] = min(evidence)
         if business._bind_action_author(item, chat["messages"], None) is not True:
             raise ValueError("Task author does not support the proposed owner obligation")
+        if not business.ground_candidate_details(item, chat["messages"]):
+            raise ValueError("Detail quotes must match the cited source messages and include the action")
         identity = f"{chat_id}:{item['action_message_id']}"
         if identity in seen:
             continue
         seen.add(identity)
-        item.update(chat_id=chat_id, chat_title=chat["title"], title=str(item["title"]).strip()[:160],
-                    details=str(item.get("details") or "").strip()[:500])
+        item.update(chat_id=chat_id, chat_title=chat["title"], title=str(item["title"]).strip()[:160])
         accepted.append(item)
     return accepted
 

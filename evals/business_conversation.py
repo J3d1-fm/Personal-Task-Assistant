@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from dotenv import load_dotenv
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "adapters"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import telegram_business as b  # noqa: E402
 
 
@@ -18,6 +19,25 @@ def message(mid, text, out=False):
 
 
 CASES = [
+    {
+        "name": "adjacent_status_is_not_a_cause",
+        "new": [
+            message(1, "После поступления средств оплати пакет «Сигма»"),
+            message(2, "Хорошо, сначала переведу Артёму", True),
+            message(3, "Он сегодня вернулся из поездки", True),
+        ],
+        "count": 1, "new_count": 1,
+        "details_absent": ["так как", "потому что", "поскольку", "вернулся"],
+        "details_term": "Сигма",
+        "check_digest": True,
+    },
+    {
+        "name": "explicit_cause_remains_a_quote",
+        "new": [message(1, "Пришли сводку, потому что встречу перенесли на утро")],
+        "count": 1, "new_count": 1,
+        "details_term": "потому что встречу перенесли",
+        "check_digest": True,
+    },
     {
         "name": "outgoing_request_belongs_to_contact",
         "new": [message(1, "Привет!", True), message(2, "Пришли деньги от платформы, сможешь оплатить лицензию и вернуть мне расходы?", True)],
@@ -248,6 +268,7 @@ def main():
         raw = b._run_claude(config, prompt)
         candidates = b.parse_candidates(raw or "", {x["id"] for x in case["new"]})
         ownership_valid = True
+        details_valid = True
         prior = {item["source_message_id"]: item for item in case.get("prior", [])}
         for candidate in candidates:
             if candidate["state"] == "open":
@@ -258,6 +279,8 @@ def main():
                     ownership_valid = False
                 elif ownership is False:
                     candidate.update(state="cancelled", remaining_action="")
+                elif not b.ground_candidate_details(candidate, case.get("context", []) + case["new"]):
+                    details_valid = False
         review_outputs = []
 
         def review(config, prompt, outputs=review_outputs):
@@ -287,6 +310,7 @@ def main():
         ok = (
             reviews is not None
             and ownership_valid
+            and details_valid
             and items is not None
             and all(b._valid_candidate_shape(x, {m["id"] for m in case["new"]}) for x in items)
             and new_count == case["new_count"]
@@ -308,6 +332,27 @@ def main():
             ok = ok and case["title_absent"] not in titles
         if case["name"] == "request_and_promise":
             ok = ok and {1, 3} <= set((candidates[0] if candidates else {}).get("source_message_ids", []))
+        details = "\n".join(x["details"] for x in candidates)
+        if "details_term" in case:
+            ok = ok and case["details_term"] in details
+        for term in case.get("details_absent", []):
+            ok = ok and term not in details.lower()
+        digest_verified = None
+        if case.get("check_digest"):
+            # Pure validation/rendering, never prepare/submit/send or read live state.
+            from automation.business_digest import render_list, validate_items
+
+            window = {"previously_reported": [], "chats": {"synthetic": {
+                "title": "Synthetic contact", "messages": case["new"],
+                "new_message_ids": [m["id"] for m in case["new"]],
+            }}}
+            try:
+                accepted = validate_items(window, [{**c, "chat_id": "synthetic"} for c in candidates])
+                rendered = render_list("synthetic", accepted)
+                digest_verified = len(accepted) == case["count"] and all(c["details"] in rendered for c in candidates)
+            except ValueError:
+                digest_verified = False
+            ok = ok and digest_verified
         print(
             json.dumps(
                 {
@@ -318,6 +363,8 @@ def main():
                     "candidates": candidates,
                     "reviews": reviews,
                     "review_outputs": review_outputs,
+                    "details_valid": details_valid,
+                    "digest_verified": digest_verified,
                 },
                 ensure_ascii=False,
             ),

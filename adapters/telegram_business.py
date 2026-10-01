@@ -772,6 +772,9 @@ def _analyze_chat(
                 return counts
             if ownership is False:
                 candidate.update(state="cancelled", remaining_action="")
+            elif not ground_candidate_details(candidate, context + pending):
+                _retry_analysis(state, chat)
+                return counts
     reviews = _review_open_candidates(
         config,
         context + pending,
@@ -900,7 +903,8 @@ def build_analysis_prompt(
         '{"candidates": [{"source_message_id": 1, "source_message_ids": [1, 2], '
         '"existing_source_message_id": null, "action_message_id": 1, "kind": "request" | "self_commitment", '
         '"state": "open" | "fulfilled" | "cancelled", "remaining_action": "... or empty when resolved", '
-        '"title": "...", "details": "...", "due": "YYYY-MM-DD" | null, "confidence": 0.0}]}'
+        '"title": "...", "detail_quotes": [{"message_id": 1, "quote": "exact source excerpt"}], '
+        '"due": "YYYY-MM-DD" | null, "confidence": 0.0}]}'
     )
     # The same semantic rules apply in both UI languages.
     rules = [
@@ -944,8 +948,8 @@ def build_analysis_prompt(
         "выполнения той же просьбы. Разные названия предмета и получателя НЕ доказывают две задачи. "
         "При неясной связи оставь исходное название и добавь ответ в контекст одной карточки; не выдумывай связь.",
         "Пример объединения: 'Нужно передать комплект' -> 'держу в голове' -> 'сначала отправлю Ивану' -> "
-        "'он уже приехал' = одна задача 'Передать комплект'; в деталях: 'В ответ владелец написал, что сначала "
-        "отправит Ивану'. НЕЛЬЗЯ делать вторую задачу 'Отправить Ивану' или придумывать причинность 'потому что приехал'.",
+        "'он уже приехал' = одна задача 'Передать комплект'; detail_quotes цитирует просьбу и 'сначала отправлю Ивану'. "
+        "НЕЛЬЗЯ делать вторую задачу 'Отправить Ивану' или придумывать причинность 'потому что приехал'.",
         "Пример разделения: 'Нужно оплатить сервер' -> 'ок' -> 'И отдельно пришли отчёт' = две независимые задачи.",
         "Пример уточнения: ранее показана pending-карточка #10 'Продлить подписку', новое сообщение #20 "
         "'Подписка для проекта Gamma'. Верни кандидата source_message_id=20, source_message_ids=[20], "
@@ -981,9 +985,16 @@ def build_analysis_prompt(
         "other people's tasks, completed/cancelled requests, and uncertain actions.",
         "Return only ONE JSON object, no markdown, with this schema:",
         schema,
-        "title: actionable, <=120 chars; details: concise combined context; due: explicitly stated deadline only, otherwise null.",
+        "title: actionable, <=120 chars; due: explicitly stated deadline only, otherwise null. "
+        "Do not return free-form details. For an open task, detail_quotes contains one or two short VERBATIM "
+        "continuous excerpts (<=180 characters each), with their message_id. Include the actual action_message_id "
+        "ask/promise; optionally quote one explicit clarification/deadline or execution detail from source_message_ids. "
+        "Do not translate, paraphrase, join fragments, add causal words or select unrelated chatter. "
+        "For a linked pending intent the original action_text is available in PRIOR INTENTS. "
+        "For resolved intents detail_quotes may be empty. Code verifies each quote against the original source.",
         f'Omit confidence < {min_confidence:.1f}. If unsure, return {{"candidates": []}}.',
-        "Write titles/details in Russian." if lang == "ru" else "Write titles/details in English.",
+        "Write titles in Russian; keep quotes in the source language." if lang == "ru" else
+        "Write titles in English; keep quotes in the source language.",
         "PRIOR INTENTS (data, may include accepted/ignored; never start them again):",
         json.dumps(recent_intents or [], ensure_ascii=False),
         "Already suggested source anchors: " + json.dumps(suggested),
@@ -1250,7 +1261,8 @@ def parse_candidates(
                 "remaining_action": str(item.get("remaining_action") or "").strip()[:240],
                 "kind": kind,
                 "title": title[:160],
-                "details": " ".join(str(item.get("details") or "").split())[:600],
+                "details": "",  # Never publish model-written explanatory prose.
+                "detail_quotes": item.get("detail_quotes"),
                 "due": due if DUE_DATE_RE.fullmatch(due) else None,
                 "confidence": confidence,
             }
@@ -1258,6 +1270,55 @@ def parse_candidates(
         if len(result) >= limit:
             break
     return result
+
+
+def ground_candidate_details(candidate: dict[str, Any], messages: list[dict[str, Any]]) -> bool:
+    """Render only source-checked excerpts; call after code-bound action authorship.
+
+    Older responses without quotes fall back to the verified original action.
+    Invalid explicit quotes fail closed, rather than silently changing evidence.
+    No model-written glue can turn adjacent messages into a causal explanation.
+    """
+    candidate["details"] = ""
+    action_id = candidate.get("action_message_id")
+    action_text = candidate.get("action_text")
+    if type(action_id) is not int or not isinstance(action_text, str) or not action_text.strip():
+        return False
+    sources = {item["id"]: " ".join(str(item.get("text") or "").split()) for item in messages}
+    sources.setdefault(action_id, " ".join(action_text.split()))
+    quotes = candidate.get("detail_quotes")
+    if quotes is None or quotes == []:
+        # Bound legacy/fallback output to a literal prefix of the action.
+        quote = sources[action_id][:180]
+        quotes = [{"message_id": action_id, "quote": quote}]
+    if not isinstance(quotes, list) or not 1 <= len(quotes) <= 2:
+        return False
+    allowed = set(candidate.get("source_message_ids") or []) | {action_id}
+    checked = []
+    seen = set()
+    for item in quotes:
+        if not isinstance(item, dict) or type(item.get("message_id")) is not int:
+            return False
+        mid, quote = item["message_id"], item.get("quote")
+        if not isinstance(quote, str):
+            return False
+        quote = " ".join(quote.split())
+        if mid not in allowed or mid in seen or not 1 <= len(quote) <= 180 or quote not in sources.get(mid, ""):
+            return False
+        seen.add(mid)
+        checked.append({"message_id": mid, "quote": quote})
+    if action_id not in seen:
+        if len(checked) == 2:
+            return False
+        # A clarification may quote only the new message. Its original action
+        # is already code-bound; include it ourselves instead of asking the LLM
+        # to copy the same old text again or losing the useful clarification.
+        checked.insert(0, {"message_id": action_id, "quote": sources[action_id][:180]})
+    candidate["detail_quotes"] = checked
+    candidate["details"] = "\n".join(
+        f'#{item["message_id"]}: «{item["quote"]}»' for item in checked
+    )
+    return True
 
 
 # --- candidate cards and callbacks -------------------------------------------

@@ -219,6 +219,13 @@ based; uncertain sends require manual readback and are never blindly retried.
 No second getUpdates consumer, Telethon scanner, daytime cards or work-chat writes.
 Schedule through Codex automation tools; exclude Telegram from other inbox imports.
 
+Since0.20.1, reports provide `detail_quotes` with one or two source excerpts of
+at most180 characters each, including the actual action message. `validate_items`
+verifies the exact selected source text and renders message IDs plus quotes.
+Free-form `details` is discarded; older reports fall back to a quote of the action.
+Invalid explicit quotes stop before sending. Follow `BUSINESS_DAILY_AGENT.txt`
+for the schema; semantic relevance and title correctness still need agent review.
+
 ## Full Codex execution and independent closure (0.20.0)
 
 The existing desktop Codex heartbeat follows AUTONOMY_RUNBOOK.txt, using its

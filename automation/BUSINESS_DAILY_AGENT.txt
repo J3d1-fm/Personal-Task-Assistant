@@ -1,4 +1,4 @@
-Telegram evening task digest — operating contract (0.19.0)
+Telegram evening task digest — operating contract (0.20.1)
 
 Run once a day at18:00 Asia/Dubai. The Business bot collects messages locally
 through the existing read-only connection throughout the day; it does not run
@@ -51,12 +51,20 @@ acceptance criteria and evidence-based priorities. Keep this digest proposal-onl
        "state": "open",
        "remaining_action": "specific action still required of the owner",
        "title": "short Russian next action",
-       "details": "brief source-grounded context; explicit deadline if present"
+       "detail_quotes": [{"message_id": actual source ID, "quote": "exact source excerpt"}]
      }]
    }
    items=[] is a valid quiet result. Never include a task merely because the
    message contains an action verb. Recheck author, addressee, completion and
    duplicates before submitting the list.
+   detail_quotes contains one or two verbatim continuous excerpts, at most180
+   characters each. Include the actual action_message_id ask/promise and optionally
+   one explicit clarification, deadline or execution detail from source_message_ids.
+   Keep source language, punctuation and terms; never combine fragments or add
+   causal words. Do not write free-form details. The helper checks each excerpt
+   against its cited source, then renders it with the message ID. Legacy reports
+   without quotes fall back to the original action; invalid explicit quotes stop
+   delivery. This source check does not replace semantic review of the short title.
 
 6. Run .venv/bin/python automation/business_digest.py submit --report ABSOLUTE_PATH
    This is the user's authorized daily owner-only delivery. The script enforces

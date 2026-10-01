@@ -262,6 +262,14 @@ independent new requests. Reviewer approval must cite the action message.
 The code enforces direction; semantic review still decides whether an outgoing
 message is a genuine personal promise or merely a request to somebody else.
 
+In 0.20.1, explanations use `detail_quotes`: one or two verbatim continuous source
+excerpts (at most180 characters each), with message IDs and the actual action
+citation. Code checks the source text and renders the quotes without generated
+causal glue. Only whitespace is normalized. Legacy outputs fall back to the
+verified original action; invalid explicit citations stop delivery and retain
+the analysis window. The evening digest uses the same gate. Short titles remain
+subject to semantic review, and owner confirmation is still required for creation.
+
 
 ### Daily collection mode (0.19.0)
 

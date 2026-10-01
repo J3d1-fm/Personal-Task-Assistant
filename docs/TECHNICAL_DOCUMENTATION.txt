@@ -1,3 +1,44 @@
+Version 0.20.1 — 2026-10-01
+
+Telegram candidate details are now deterministic source excerpts. Extraction and
+the daily agent return detail_quotes: one or two {message_id, quote} objects, each
+with at most180 characters, including the actual action_message_id ask/promise.
+The shared ground_candidate_details gate runs after code-verified authorship in
+realtime analysis and daily validate_items. It accepts only continuous excerpts
+from the selected source IDs (or the saved code-bound action after buffer eviction).
+Whitespace is normalized; punctuation, case and all words remain literal. It does
+not join excerpts with model-written explanations or causal connectors. Explicit
+term/deadline/cause explanations remain useful when quoted from the source itself.
+Legacy responses without detail_quotes use the first180 characters of the action;
+old free-form details are discarded. Invalid explicit quotes stop before review/
+delivery and keep the window eligible for correction. Short titles and task
+necessity still require semantic review; literal text matching does not prove
+semantic relevance, factual truth or perfect title interpretation.
+If a pending clarification contains only one valid new excerpt, code adds the
+verified original action automatically; the two-quote bound still applies.
+
+No extra model call, service, consumer, permission or runtime state migration.
+Realtime cards still require owner confirmation; daily lists remain proposal-only.
+Existing pending cards are not rewritten by this release, and task319 is untouched.
+The running poller was not restarted; the next daily CLI invocation reads this
+checkout, while an already-running realtime process keeps its loaded code until
+a separately authorized supervised restart. No delivery or deployment is inferred
+from local checks.
+
+Validation: Ruff and full352 pytest passed (one existing dependency deprecation).
+Final real Claude Sonnet5 synthetic eval passed4/4. New cases cover
+adjacent context with no causal relationship and a genuine explicit cause; the
+existing explicit/pending clarification cases exercise retained useful context.
+Evidence: .local_state/task320-20261001/real-eval-final.jsonl and pytest.txt (local only).
+The first3/4 run exposed a missing original quote on pending clarification; the
+code-bound action insertion fixed it before the final4/4 run. Both outputs remain
+local. Current config was read back as collect_only; no runtime state was changed.
+The opt-in eval invokes the existing Claude CLI with tools disabled, empty strict
+MCP config and a temporary working directory; it performs no Telegram/tracker I/O.
+Rollback: revert only the Version0.20.1 commit, preserving unrelated work and all
+private journal/checkpoint/offset files. Pre-change source:5e2b696. Do not reset
+the checkout or any automation state. No public release/CI or hosted rollout.
+
 Version 0.20.0 — 2026-09-28
 
 Execution uses the existing persistent Codex heartbeat and its actual project
