@@ -27,11 +27,20 @@ CLAUDE_BACKENDS = {"claude", "claude-code", "local"}
 
 
 def backend_name() -> str:
+    if os.getenv("WORK_RUNNER", "").strip().lower() == "sandbox":
+        return "sandbox"
     return "claude" if os.getenv("WORK_RUNNER", "").strip().lower() in CLAUDE_BACKENDS else "api"
 
 
 def backend_ready() -> tuple[bool, str]:
     """Cheap pre-flight so callers can warn once instead of spamming retries."""
+    if backend_name() == "sandbox":
+        from claude_work import claude_binary
+        from sandbox_os import availability
+
+        if claude_binary() is None:
+            return False, "WORK_RUNNER=sandbox requires the existing Claude CLI subscription login."
+        return availability()
     if backend_name() == "claude":
         from claude_work import claude_binary
 
@@ -50,6 +59,10 @@ def backend_ready() -> tuple[bool, str]:
 
 
 def run_work(url: str, api_key: str, *, max_tasks: int = 3) -> list[dict]:
+    if backend_name() == "sandbox":
+        from sandbox_work import run_sandbox_work
+
+        return run_sandbox_work(url, api_key, max_tasks=max_tasks)
     if backend_name() == "claude":
         from claude_work import run_claude_work
 

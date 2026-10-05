@@ -1,0 +1,134 @@
+Personal Task Assistant 0.21.0 — sandbox executor
+2026-10-05
+
+WHAT IS IMPLEMENTED
+An opt-in WORK_RUNNER=sandbox backend in the existing daily/watch runner, and a
+manual Pult transport. Same queues and claim/report contracts; no new scheduler,
+service, task database or MCP tool. Each task gets a private workspace, input
+snapshot, state, append-only command journal, artifact hashes and a 5–8 point
+report. Queue credentials never enter generated commands or planner prompts.
+
+The existing Claude CLI subscription is used as a text-only planner. --tools "",
+empty strict MCP configuration, disabled hooks, skills and browser integration
+remove execution tools. A trusted Python controller validates its JSON actions
+and executes only the command action through the native macOS sandbox. The
+planner has no queue credentials and cannot supply another queue or workspace.
+CLI flag reference: https://code.claude.com/docs/en/cli-reference
+
+BOUNDARIES
+- Supported execution platform: macOS with /usr/bin/sandbox-exec. Other platforms
+  fail closed; there is no ordinary-shell fallback or automatic installation.
+- Kernel profile: default deny; OS/interpreter runtime readable, one task's work
+  directory writable. Host user files, control state, other tasks and network
+  connections are inaccessible. HOME/TMPDIR point inside the workspace; environment
+  is a small allowlist, not the parent's credentials. No external connectors.
+- This is filesystem/network/process-operation isolation, not a VM. It does not
+  promise complete resource isolation against hostile fork/disk-exhaustion code.
+  Commands have 60s wall/CPU and 16 MiB per-file limits, bounded captured output;
+  cleanup kills the command process group. Deliberately detached descendants are
+  not a fully solved resource-containment problem. Do not use for adversarial
+  workloads requiring VM/container quotas. All descendants retain OS access rules.
+- Source files are imported only from a trusted operator policy file, never paths
+  suggested by a task/model. Inputs must be explicit regular files (total <=20 MiB),
+  no directories, symlinks, hardlinks or credential-like filenames. The operator
+  remains responsible for approving file contents. No automatic full-repo copy.
+- The original project stays untouched; a prepared patch/artifact is reviewed
+  before application. Dependencies or builds needing network/outside tools become
+  capability blockers; the worker cannot widen its own access.
+- Outcome-changing ambiguity is judged by the model, with a controller gate after
+  assessment: unknown/non-personal scopes permit only independent preparation
+  when ambiguous. No claim that software can prove semantic completeness.
+
+QUICK CHECK (NO MODEL, NO QUEUE WRITES)
+  .venv/bin/python automation/sandbox_work.py --probe
+This runs a real synthetic canary: inside write allowed, outside read/write and
+loopback TCP connect denied, tracker key absent from environment. Every normal
+run repeats this before claiming. Failure leaves the queue untouched.
+
+CONFIGURATION (EXPLICIT OPERATOR INPUT, KEEP PRIVATE)
+Optional SANDBOX_POLICY_FILE or CLI --policy-file points to JSON:
+  {
+    "tasks": {
+      "tracker:123": {
+        "scope": "personal",
+        "inputs": {"src/example.py": "/absolute/approved/source/example.py"}
+      },
+      "pult:demo-task": {"canonical_ref": "tracker:123"}
+    }
+  }
+Missing scope means unknown, treated as non-personal. Group names, folder owner
+and risk:none do not classify a project. canonical_ref prevents the alias from
+executing; it must be set on duplicate entries by the operator. Automatic
+cross-queue duplicate discovery is not implemented. A misrouted alias claim
+pauses for reconciliation; it does not create another task or execute commands.
+Do not store tokens or secret files in the policy. The mapping is outside the
+writable sandbox and is not editable by the model.
+
+AUTHORIZED RUNS (NOT ENABLED BY THIS RELEASE)
+- Tracker: select WORK_RUNNER=sandbox in the existing authorized daily/watch
+  environment. Existing DAILY_RITUAL_WORK/WATCH_WORK opt-in gates still apply.
+  Or run automation/sandbox_work.py --queue tracker --max-tasks 1 using the existing
+  TASK_TRACKER_URL and TASK_TRACKER_API_KEY environment. Do not paste keys in argv.
+- Pult: ~/ClaudeCode/pult/scripts/sandbox-worker.sh --max-tasks 1
+  It uses Pult's existing CLI queue/claim/ask/report and chooses claude/any tasks.
+  Autopilot eligibility, owner approvals and daily cap remain enforced by Pult.
+  This command claims REAL work; it is not a preview. No routine was changed.
+- Default storage: ~/.local/state/task-assistant/sandbox, or SANDBOX_STATE_DIR
+  (backend) / --state-dir (CLI). Use one shared storage root per local executor:
+  the queue lock coordinates processes using that root. Do not copy live state
+  between machines or run competing schedulers with separate storage roots.
+
+LIFECYCLE AND RECOVERY
+Before claim: probe isolation + read contract. Claim intention is saved before
+the write. Uncertain claim leaves claim-pending.json and blocks automatic retries.
+Reconcile it against the authoritative queue before an operator clears it.
+
+After claim: durable state and explicit inputs; assess -> commands -> checks ->
+review/blocked. No model-supplied direct status writes. Ready requires real regular
+artifacts and a successful check after the last work command. Human quality review
+is still required, regardless of test results. Claims are checked for ownership
+and changed context before continuing actions. Source/instructions are untrusted.
+
+Budget/timeout: state and files remain under the same claim; next run resumes it
+before claiming another task. Two identical failures checkpoint instead of looping.
+If command_inflight survived a crash, inspect the workspace/journal before an
+operator clears it; the controller will not guess or automatically replay it.
+
+A blocked task waits in the original queue. After the human resolves the input
+and returns it to backlog (or explicitly approves a new Pult task), a new claim
+creates a separate attempt, copies prior regular working files, and reassesses
+new instructions. Prior attempts stay intact. Existing working input files are
+preserved; new operator inputs can use new destination filenames. Resume copying
+is limited to 100 MiB. A cancelled/changed active claim is preserved and paused,
+never reset or silently reassigned. Operator reconciliation is required.
+
+Delivery: pending report is saved before submission. On uncertain delivery the
+next run reads back its unique marker and will not blindly repeat the write.
+Pult creates a stable human review item before applied and reconciles the log
+when applied removes the original task. Only neutral references go into Pult;
+the detailed report stays private. Partial ask/report failures need reconciliation.
+
+HUMAN ACCEPTANCE
+Reports begin with sandbox-review:<run ID>. /api/agent/tasks/{id}/verify rejects
+such tasks in both SQLite and Firestore. Human acceptance via the existing UI/API
+remains available. This is a compatibility-preserving report marker, not a new DB
+column. Existing historical unmarked tasks retain previous verification behavior.
+The sandbox controller never has a done/verify action.
+
+VALIDATION
+- Full pytest + Ruff; native boundary tests run on macOS and skip elsewhere.
+- Real disposable API: claim, output/check, waiting_review; ambiguity, checkpoint
+  resume, owner requeue, cancellation, lost report response, lock, path escapes.
+- Disposable Pult board: existing autopilot/claim -> sandbox -> human review item
+  -> applied -> readback. No real queue or cloud sync used in tests.
+- Live Claude subscription eval: synthetic CSV task successfully created, checked
+  and reported for human review. Evidence: docs/examples/sandbox/LIVE_EVAL.txt and
+  table.csv. Optional rerun (calls the model):
+  RUN_SANDBOX_MODEL_EVAL=1 .venv/bin/pytest tests/test_sandbox_work.py::test_live_model_cycle -q
+
+ROLLBACK
+Revert the Version 0.21.0 commit to return to 0.20.3. Pult wrapper/docs/version have
+an explicit pre-change backup recorded in its TXT technical documentation. Keep
+sandbox state and artifacts until separately approved cleanup; disabling the new
+backend does not delete anything. This release does not deploy, switch live work
+on, change schedules, or restart active processes.

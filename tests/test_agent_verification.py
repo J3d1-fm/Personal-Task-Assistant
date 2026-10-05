@@ -112,3 +112,23 @@ def test_no_source_deadline_is_not_invented(client, api_headers, make_task):
     assert response.status_code == 200
     assert response.json()["created"][0]["due_at"] is None
     assert response.json()["created"][1]["due_at"] is not None
+
+
+def test_sandbox_proposal_requires_human_acceptance(client, api_headers, make_task):
+    task = make_task(assignee="codex", status="waiting_review", description="sandbox-review:synthetic-run\nPrepared solution")
+    assert submit(client, api_headers, task).status_code == 409
+    current = client.get(f"/api/tasks/{task['id']}", headers=api_headers).json()
+    assert current["status"] == "waiting_review"
+    # The normal human acceptance path remains available.
+    result = client.patch(f"/api/tasks/{task['id']}", headers=api_headers, json={"status": "done"})
+    assert result.status_code == 200 and result.json()["status"] == "done"
+
+
+def test_firestore_sandbox_proposal_requires_human_acceptance(monkeypatch):
+    store, _ = _firestore_store(monkeypatch)
+    task = store.create_task(TaskCreate(title="Sandbox output", status="waiting_review", assignee="codex",
+                                       description="sandbox-review:synthetic-run"))
+    payload = AgentVerification(**verification(task.model_dump(mode="json")))
+    with pytest.raises(TaskReportConflictError, match="human quality"):
+        store.verify_task(task.id, payload)
+    assert store.get_task(task.id).status == "waiting_review"

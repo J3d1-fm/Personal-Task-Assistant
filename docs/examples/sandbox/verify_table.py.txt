@@ -1,0 +1,37 @@
+# Independent verification: squares via cumulative sum of odd numbers
+import csv, sys
+
+with open("table.csv", newline="") as f:
+    rows = list(csv.reader(f))
+
+errors = []
+if not rows or rows[0] != ["n", "square"]:
+    errors.append(f"bad header: {rows[0] if rows else 'empty file'}")
+
+data = rows[1:]
+if len(data) != 5:
+    errors.append(f"expected 5 data rows, got {len(data)}")
+
+acc = 0
+expected_n = 1
+for row in data:
+    acc += 2 * expected_n - 1  # 1+3+5+... == n^2
+    if len(row) != 2:
+        errors.append(f"bad column count: {row}")
+        expected_n += 1
+        continue
+    n_str, sq_str = row
+    if int(n_str) != expected_n:
+        errors.append(f"unexpected n: {n_str} (want {expected_n})")
+    if int(sq_str) != acc:
+        errors.append(f"row n={n_str}: file {sq_str} != independent {acc}")
+    else:
+        print(f"OK n={n_str} square={sq_str} (odd-sum check {acc})")
+    expected_n += 1
+
+if errors:
+    print("FAIL:")
+    for e in errors:
+        print(" -", e)
+    sys.exit(1)
+print("ALL ROWS VERIFIED: 5/5")

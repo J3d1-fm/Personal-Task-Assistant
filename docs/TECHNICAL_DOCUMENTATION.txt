@@ -1,3 +1,17 @@
+Version 0.21.0 — 2026-10-05
+
+Implemented opt-in macOS command execution under sandbox-exec. Architecture,
+configuration, limits, recovery, evidence and rollback: docs/SANDBOX_EXECUTOR.txt.
+Modules: automation/sandbox_os.py, sandbox_work.py, sandbox_queue.py; selected by
+automation/work_runner.py. Existing API/Claude MCP-only backends unchanged.
+No new service, schema, dependency, schedule or MCP capability. The verification
+endpoint rejects sandbox-review: proposals atomically in SQLite and Firestore;
+only human acceptance can close these through the normal owner workflow.
+Validation: Ruff clean, 371 tests passed, one opt-in live test skipped by default.
+Real model evaluation succeeded separately on synthetic data; no production task was claimed.
+Runtime access boundaries are tested on macOS; Linux fails closed for this backend.
+Rollback: revert Version 0.21.0; previous commit b395e7a. Preserve task workspaces.
+
 Version 0.20.3 — 2026-10-05
 
 Execution policy integration with Pult:

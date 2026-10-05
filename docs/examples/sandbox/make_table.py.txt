@@ -1,0 +1,7 @@
+# Generate table.csv with header n,square for integers 1..5
+rows = [(n, n * n) for n in range(1, 6)]
+with open("table.csv", "w", newline="") as f:
+    f.write("n,square\n")
+    for n, sq in rows:
+        f.write(f"{n},{sq}\n")
+print("written table.csv with", len(rows), "data rows")

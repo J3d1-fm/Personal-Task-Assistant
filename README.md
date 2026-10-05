@@ -338,3 +338,11 @@ The optional MCP-only worker remains restricted and finishes at waiting_review.
 Automatic closure requires fresh independent evidence and the exact reviewed
 card revision; human decisions, approvals and partial outcomes stay open.
 Explicit `due_at:null` preserves the absence of a source deadline.
+
+### Isolated preparation worker (opt-in, macOS)
+
+The `WORK_RUNNER=sandbox` backend adds real offline command execution to the existing
+work loop using a restricted Claude CLI planner and macOS sandbox-exec. It uses
+the existing claim/report API, persists artifacts/checkpoints and requires human
+quality acceptance. See [setup and limits](docs/SANDBOX_EXECUTOR.txt). Enabling
+this backend on a real queue is a separate operator action.

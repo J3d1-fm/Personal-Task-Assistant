@@ -398,3 +398,9 @@ for compatibility. Importers must use null when the source gives no deadline.
 
 `codex_ready` now counts only codex-owned backlog tasks, which can be claimed;
 already in_progress tasks are active but are not new claimable work.
+
+Sandbox preparation reports (0.21.0): a description containing the reserved
+`sandbox-review:` marker requires human quality acceptance. The automatic
+`POST /api/agent/tasks/{task_id}/verify` path returns 409 for these tasks in both
+SQLite and Firestore. Normal human acceptance remains available. No schema or
+endpoint was added.

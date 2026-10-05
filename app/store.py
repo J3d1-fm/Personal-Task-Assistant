@@ -35,6 +35,8 @@ def verification_note(payload: AgentVerification) -> str:
 
 
 def verify_revision(task: TaskRead, payload: AgentVerification) -> None:
+    if "sandbox-review:" in (task.description or ""):
+        raise TaskReportConflictError("Sandbox proposals require human quality acceptance; automatic closure is disabled.")
     revision = task.updated_at
     if revision.tzinfo is None:
         revision = revision.replace(tzinfo=timezone.utc)
@@ -199,7 +201,8 @@ class SqliteTaskStore:
         result = self.db.execute(
             update(Task)
             .where(Task.id == task_id, Task.status == TaskStatus.waiting_review,
-                   Task.assignee == "codex", Task.updated_at == payload.expected_updated_at)
+                   Task.assignee == "codex", Task.updated_at == payload.expected_updated_at,
+                   ~func.coalesce(Task.description, "").contains("sandbox-review:"))
             .values(description=func.coalesce(Task.description, "") + verification_note(payload),
                     status=TaskStatus.done, completed_at=now, updated_at=now)
             .execution_options(synchronize_session=False)

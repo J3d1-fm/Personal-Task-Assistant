@@ -247,3 +247,13 @@ quality review and a 5–8 point handoff; existing claim and run limits still ap
 This is an execution policy, not a newly implemented OS sandbox launcher. The
 MCP-only workers still have no shell/repo/web tools; missing capabilities must
 be reported truthfully. Pult still admits only its existing safe/approved tasks.
+
+## macOS sandbox executor (0.21.0, opt-in)
+
+`WORK_RUNNER=sandbox` uses the existing Claude subscription as a text-only planner
+and executes commands through a deny-by-default OS sandbox. It preserves each
+claim's workspace and checkpoints, stages explicit approved inputs, and hands
+verified artifacts to human review. No schedule or production queue is enabled
+by installing the code. `sandbox_work.py --probe` checks isolation without a model
+or queue access. Full setup, limits, Pult transport and recovery:
+[Sandbox executor](../docs/SANDBOX_EXECUTOR.txt).

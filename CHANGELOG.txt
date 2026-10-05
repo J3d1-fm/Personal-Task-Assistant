@@ -1,5 +1,28 @@
 Personal Task Assistant Changelog
 
+Version 0.21.0 - 2026-10-05
+
+Isolated preparation worker:
+- Added the opt-in WORK_RUNNER=sandbox backend. A tool-free Claude CLI planner
+  proposes validated actions; sandbox_os.py runs generated commands under a
+  deny-by-default macOS kernel profile with no network or host credentials.
+- Added durable per-claim workspaces, explicit approved input snapshots, bounded
+  commands/output, checkpoints, append-only journals and hashed output artifacts.
+  Unsupported isolation fails closed before claim, with no shell fallback.
+- Preserved the current queue lifecycle through sandbox_queue.py: tracker REST
+  claim/report, or Pult CLI autopilot/claim/review/report. No new scheduler or MCP
+  surface. Pult human-review items precede applied; private reports stay local.
+- Added strict ambiguity gates for non-personal/unknown projects, repeat-failure
+  checkpoints, cancellation checks, resume after owner requeue and conservative
+  reconciliation of uncertain claim/command/report outcomes.
+- Required a 5–8 point handoff and a successful check before artifact review.
+  Both stores now reject automatic verification/closure of sandbox-review:
+  proposals; human acceptance remains available without a schema change.
+- Tested kernel file/network boundaries, the disposable tracker and Pult cycles,
+  recovery paths, and a live model CSV task. Added TXT setup/limits/rollback docs
+  and retained the synthetic live-eval artifact. No production activation/deploy.
+- Bumped the app version from 0.20.3 to 0.21.0.
+
 Version 0.20.3 - 2026-10-05
 
 Sandbox preparation and human review policy:

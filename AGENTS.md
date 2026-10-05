@@ -29,8 +29,9 @@ matching `SKILL.md` manually. Match by task:
 
 Before autonomous task work, read `automation/SANDBOX_WORK_POLICY.txt`.
 Prepare in an isolated working area, stop dependent work on genuine blockers,
-and return a 5–8 point report for human quality and steps review. This policy
-does not provision an OS sandbox or expand a worker's available tools.
+and return a 5–8 point report for human quality and steps review. The opt-in `WORK_RUNNER=sandbox` executor implements macOS command isolation;
+read `docs/SANDBOX_EXECUTOR.txt` before enabling or running it. Existing workers
+retain their restrictions.
 
 ## Ground rules
 

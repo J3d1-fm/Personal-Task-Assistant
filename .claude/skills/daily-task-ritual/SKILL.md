@@ -45,6 +45,14 @@ Since 0.9.0 two more pieces live in `automation/`:
    and with `WATCH_WORK=1` kicks the work loop when agent-ready backlog
    appears. State in `automation/.watch_state.json`.
 
+## Optional sandbox worker (0.21.0)
+
+`WORK_RUNNER=sandbox` uses the existing Claude CLI subscription as a text-only
+planner; the trusted controller runs commands in a real macOS sandbox. It is a
+separate opt-in backend, not a widening of the MCP-only workers below. Read
+`docs/SANDBOX_EXECUTOR.txt` for staging, checkpoints, limits and recovery. Do not
+enable it on live work or change schedules unless explicitly requested.
+
 ## Wiring
 
 Native: `automation/install.sh` installs the scheduler for the current OS —

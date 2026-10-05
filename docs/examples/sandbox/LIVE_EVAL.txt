@@ -1,0 +1,35 @@
+Live model evaluation — 2026-10-05
+
+A fresh Claude CLI planner (existing subscription, default model) received a
+synthetic preparation task from the disposable SQLite/FastAPI test board.
+No live queue, real project files, real credentials or external business actions
+were used. No built-in/MCP tools were exposed to the planner. Commands were
+executed by sandbox_os.py under the macOS kernel profile.
+
+Observed result: table.csv created, independently checked, handed off through the
+real agent report API to waiting_review. The content is included beside this note.
+This validates one real model example, not general task success or human acceptance.
+
+Run ID: 4de66498e6eb456c89b6cc53
+Actions: 4
+Final local state: reported
+Artifact evidence:
+[
+  {
+    "path": "table.csv",
+    "sha256": "202663eb5661a93d557520ce47e40bb6ccdcd7fded543fca46592d2291e2c8cf",
+    "bytes": 31
+  },
+  {
+    "path": "make_table.py",
+    "sha256": "bbaf6c82d7c027c53b52e4172c887a2945dc01e802ce72cc2175aa299b01a6bb",
+    "bytes": 283
+  },
+  {
+    "path": "verify_table.py",
+    "sha256": "329dcb0e965167cd893a5704e95a51e63a710b64e0da8147fa7b47cfa61fa519",
+    "bytes": 1035
+  }
+]
+
+Generated Python sources are preserved byte-for-byte as .py.txt evidence.
