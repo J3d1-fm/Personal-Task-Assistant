@@ -1,3 +1,26 @@
+Version 0.20.3 — 2026-10-05
+
+Execution policy integration with Pult:
+- Canonical local worker contract: automation/SANDBOX_WORK_POLICY.txt. Matching
+  copy in ~/ClaudeCode/pult/AUTOPILOT_POLICY.txt. Keep both aligned when editing.
+- system_prompt() loads the policy for both restricted API and Claude workers;
+  full project agents are routed to it by AGENTS and AUTONOMY_RUNBOOK.
+- Unknown personal/non-personal classification fails closed for material choices.
+  No project classification was inferred or bulk-written in this change.
+- Human quality/steps review is mandatory for prepared proposals. Existing API
+  schemas, status transitions, claim limits and verifier endpoint are unchanged;
+  semantic policy is an agent instruction, not a new server-side authorization gate.
+- Pult uses existing you/decide items for review before applied; incomplete work
+  remains parked. Full reports have 5–8 points; result remains <=300 characters.
+- No new executor, OS/container sandbox, credentials, daemon or schedule. MCP-only
+  workers retain their existing restrictions and cannot execute arbitrary code.
+  Isolated workspaces and secure execution must be supplied by an actual executor;
+  unsupported execution is reported as blocked, never described as completed.
+- Local source change only. Existing running sessions/cloud services need their
+  ordinary reload/deployment before consuming changed instructions.
+Rollback: revert the Version 0.20.3 commit. Previous version: 0.20.2.
+Validation: Ruff and full pytest suite; Pult's MCP suite and local build.
+
 Version 0.20.2 — 2026-10-05
 
 Instruction-only release. Four agent playbooks in .claude/skills changed after the

@@ -1,5 +1,22 @@
 Personal Task Assistant Changelog
 
+Version 0.20.3 - 2026-10-05
+
+Sandbox preparation and human review policy:
+- Added automation/SANDBOX_WORK_POLICY.txt and connected it to both daily
+  worker backends through system_prompt(), the board-worker skill and AGENTS.
+- Required isolated preparation, conservative outcome-changing ambiguity handling
+  for non-personal/unknown projects, continuation of independent work and saved
+  checkpoints on run limits. Existing tool restrictions and budgets remain intact.
+- Standardized handoffs as 5–8 substantial points with artifacts, rationale,
+  expected effects, validation, limitations/rollback and the owner's next decision.
+- Excluded prepared proposals requiring human quality review from the autonomy
+  runbook's automatic closure path; distinguished completed preparation from a
+  blocked end-to-end delivery. Documented the matching Pult review-item flow.
+- This policy update does not implement an OS sandbox launcher, enable a work
+  loop or deploy/restart any service. Updated TXT technical documentation.
+- Bumped the app version from 0.20.2 to 0.20.3.
+
 Version 0.20.2 - 2026-10-05
 
 Agent playbook scope:

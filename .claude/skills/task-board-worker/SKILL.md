@@ -12,6 +12,9 @@ human for review. Breaking that rhythm (closing tasks yourself, working
 without claiming, creating duplicates) silently destroys the human's trust in
 the whole board, so the loop below matters more than speed.
 
+Read `automation/SANDBOX_WORK_POLICY.txt` before execution. It governs isolated
+preparation, conservative ambiguity handling and mandatory human quality review.
+
 ## The loop
 
 1. `task_assistant_queue_summary` — one line of counters. Cheap; call it
@@ -26,7 +29,7 @@ the whole board, so the loop below matters more than speed.
    unrelated sending, spending, publishing or access changes.
 4. `task_assistant_finish_task` — hands the result back as `waiting_review`.
    Supply the mandatory report (30–4000 characters): WHAT / HOW / VERIFY /
-   REMAINS. The tool appends it and changes status atomically. Keep artifact
+   REMAINS in 5–8 substantial numbered points, including why and expected effects. The tool appends it and changes status atomically. Keep artifact
    links in the report and read back the returned task. On timeout or 409,
    reread before any retry; do not reopen/reset it.
 5. Repeat only within the user’s requested task/count/time scope; taking one

@@ -1,0 +1,64 @@
+Sandbox preparation and human review — 2026-10-05
+
+1. Claim and scope. Claim the task atomically in its owning queue before work.
+   If both Task Assistant and Pult refer to it, record the other queue's task ID;
+   keep one execution owner, never create a second independent execution. Pult's
+   existing autopilot switch, risk checks, dependencies and budgets still apply.
+   Autopilot authorizes preparation, not acceptance or new external permissions.
+
+2. Isolated work. Give each task its own working area and artifacts. For code,
+   use an isolated checkout/worktree and a rollback point; for other work, use
+   separate drafts/copies. Record the location and actual execution restrictions.
+   A folder/worktree is NOT a security sandbox: require the executor's enforced
+   filesystem, tool and credential boundaries before running untrusted code.
+   Never copy production secrets or raw private data merely to build a sandbox.
+   If suitable isolation is unavailable, record that capability blocker; continue
+   independent safe preparation using available tools. Do not weaken permissions.
+
+3. Ambiguity. Missing instructions or multiple choices that materially change
+   the outcome are blockers for NON-PERSONAL projects. Read the task and existing
+   project decisions first; do not invent business requirements. Stop the part
+   that depends on the choice, present concrete options and their consequences,
+   and continue independent preparation. Only a project explicitly confirmed as
+   personal by the owner may use a reversible proposed choice for later review.
+   Unknown project classification follows the non-personal rule. A local path,
+   repository owner, group name or risk:none is not proof of personal scope.
+   Even in a personal project, never invent missing facts or authorize actions.
+
+4. Persistence. Produce and validate the actual solution within scope until it
+   is ready for review or blocked by missing data, capabilities or permission.
+   Try documented available routes; do not stop merely at a plan or first error.
+   Do not loop on an unchanged failure. At a time/token limit, save a checkpoint
+   and resumable next step under the same claim; this is not a human blocker or
+   completion. Respect the existing run budget; do not start duplicate schedules.
+
+5. Authority. Finish all independent authorized preparation before requesting
+   a decision. Reuse explicit authorization already given for this exact action;
+   sandbox access, autopilot or approval to prepare never expands that scope.
+   Stop before any unapproved send, spend, publish, deployment, access change or
+   destructive operation. Present the prepared artifact and the precise remaining
+   action. Follow project requirements for independent review of complex external
+   work and validate its evidence; routine reads/status updates need no reviewer.
+
+6. Handoff. Start with the actual state: ready for quality/steps review, or partial
+   and blocked. Give 5–8 substantial numbered points, not a command-by-command log:
+   (1) what was produced and where; (2) approach and why; (3) expected effect if
+   accepted/applied; (4) checks and observed results; (5) choices, limitations and
+   rollback; (6) exactly what the owner should review/decide/authorize next.
+   Combine or split these into 5–8 points as useful. Distinguish expected effects
+   from observed results. Keep source/artifact links; never claim a deployment or
+   delivery that did not happen. If blocked, include the missing input, its owner,
+   and the work already saved. Do not call an incomplete solution ready.
+
+7. Queue states. A completed preparation task goes to waiting_review in Task
+   Assistant; a task whose requested outcome still requires execution is blocked
+   with its prepared artifacts and exact remaining step. Human quality acceptance
+   is required for these proposals: no automatic verify/close, even after tests
+   pass. In Pult, create a stable you/decide review item (reuse it if present)
+   before reporting applied for completed preparation; applied means preparation
+   completed, not human acceptance. For unresolved work report parked + reason.
+   Keep Pult's 300-character result as a summary; put the 5–8 point report in the
+   local artifact and link it from the review item. Keep private content out of
+   Pult. Read back writes. Notify once for a new review result or changed blocker;
+   remain quiet on unchanged state. Resume dependent work only after its blocker
+   is resolved, without redoing the accepted preparation.

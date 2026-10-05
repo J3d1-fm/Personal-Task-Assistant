@@ -1,4 +1,10 @@
-Personal Task Assistant autonomy — 0.20.0 (2026-09-28)
+Personal Task Assistant autonomy — 0.20.3 (2026-10-05)
+
+Read SANDBOX_WORK_POLICY.txt first. The 2026-10-05 sandbox preparation contract
+requires human quality/steps review for its proposals. It overrides automatic
+closure below for those tasks: tests or an independent PASS cannot accept the
+proposal on the owner's behalf. Existing verification remains only for outcomes
+that do not require this human review.
 
 Authority: Filipp requested real task execution, better intake/priorities and
 independent automatic verification with closure on 2026-09-28. This explicitly
@@ -27,7 +33,9 @@ Each scheduled sweep (keep the existing daily schedule and notification policy):
    Absence of one connector is not absence of all supported project tools; try the
    documented available route once. Respect external action approvals already given.
 4. Finish to waiting_review only when the requested outcome was actually delivered.
-   Report WHAT/HOW/VERIFY/REMAINS, exact artifact/source IDs and acceptance criteria.
+   Report 5–8 substantial points: WHAT/HOW/WHY/effect/checks/VERIFY/REMAINS,
+   exact artifact/source IDs and acceptance criteria. Prepared proposals that
+   fulfil a preparation task require human quality review, never auto-close.
    For partial work or an unapproved remaining send/deployment, use blocked with
    achieved work, exact remaining step and actor. Do not reset existing in_progress.
 5. Review fresh results AND older codex-owned waiting_review tasks (GET queue with

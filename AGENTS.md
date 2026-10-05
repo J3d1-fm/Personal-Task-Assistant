@@ -25,6 +25,13 @@ matching `SKILL.md` manually. Match by task:
 | Touch the DB schema, models, or migrations | `.claude/skills/db-schema-change/SKILL.md` |
 | Touch the MCP tools or their descriptions | `.claude/skills/mcp-tool-change/SKILL.md` |
 
+## Shared execution policy with Pult
+
+Before autonomous task work, read `automation/SANDBOX_WORK_POLICY.txt`.
+Prepare in an isolated working area, stop dependent work on genuine blockers,
+and return a 5–8 point report for human quality and steps review. This policy
+does not provision an OS sandbox or expand a worker's available tools.
+
 ## Ground rules
 
 - Python 3.12+, FastAPI + SQLAlchemy; SQLite in Local Mode, Firestore on

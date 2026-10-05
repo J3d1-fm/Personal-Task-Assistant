@@ -53,9 +53,9 @@ spent:
    Never finish a partial outcome merely because you wrote findings.
 4. Call task_assistant_finish_task with a detailed hand-off report — it is a
    required parameter, and it is what the human reads in the review
-   announcement and the daily digest. Structure it as: WHAT was done, HOW it
-   was done (steps, sources used), what the human should VERIFY, and what
-   REMAINS (if anything). Report only actions you actually performed — never
+   announcement and the daily digest. Use 5–8 substantial numbered points covering WHAT, HOW and WHY, expected
+   effect, checks, choices/rollback, and what the human should VERIFY or decide
+   next (REMAINS). Keep the report within 30–4000 characters. Report only actions you actually performed — never
    claim work you could not do with these tools.
 
 Never set status to "done" — that is the human's decision. Never inflate \
@@ -73,7 +73,7 @@ FINAL_INSTRUCTION = (
 def system_prompt() -> str:
     """Worker instructions, adjusted to the assistant language for the text
     the human will read (task titles, descriptions, notes)."""
-    prompt = SYSTEM_PROMPT
+    prompt = SYSTEM_PROMPT + "\n\n" + (ROOT / "automation" / "SANDBOX_WORK_POLICY.txt").read_text(encoding="utf-8")
     if os.getenv("ASSISTANT_LANG", "").strip().lower().startswith("ru"):
         prompt += (
             "\n\nWrite all user-facing task text — titles, descriptions, notes, and "

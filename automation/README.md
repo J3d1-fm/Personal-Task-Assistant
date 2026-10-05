@@ -236,3 +236,14 @@ through verify_completion.py. Failed or subjective reviews remain open; only
 codex-owned waiting_review cards can auto-close. No new schedule or daemon is
 needed. The operating schedule remains daily13:00 Dubai with at most3 claims
 and5 reviews per sweep. See docs/API.md for the protected closure contract.
+
+## Preparation and human review
+
+`SANDBOX_WORK_POLICY.txt` is the shared policy with Pult (`AUTOPILOT_POLICY.txt`).
+Both daily worker backends receive it through `system_prompt()`. Full project
+workers read it through AGENTS and AUTONOMY_RUNBOOK. Unknown project scope uses
+the conservative non-personal ambiguity rule. Prepared solutions require human
+quality review and a 5–8 point handoff; existing claim and run limits still apply.
+This is an execution policy, not a newly implemented OS sandbox launcher. The
+MCP-only workers still have no shell/repo/web tools; missing capabilities must
+be reported truthfully. Pult still admits only its existing safe/approved tasks.
