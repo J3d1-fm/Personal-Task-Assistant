@@ -9,6 +9,13 @@ Every merged change in this repo is a numbered release with a changelog entry.
 That is the product's public history and what Local Mode users read after
 `git pull`, so the discipline is not optional ceremony.
 
+## Scope
+
+A request to edit or commit does not by itself authorize pushing main,
+creating a public release, or deploying. Complete local checks and a
+reviewable diff first; run publication steps only when release/push is
+already requested. Preserve the current branch and unrelated changes.
+
 ## Checklist (in order)
 
 1. **Lint and tests** — both must be clean before anything else:
@@ -58,20 +65,21 @@ That is the product's public history and what Local Mode users read after
 
    ```bash
    git push origin main
-   gh run list --limit 1
+   gh run list --commit <pushed-head-sha>
    ```
 
-   If CI fails, fixing it is part of the same release — do not leave `main`
+   Inspect the matching workflow run through completion, not merely its
+   appearance in the list. If CI fails, fixing it is part of the same release — do not leave `main`
    red.
 
-7. **Tag the release** — once CI is green, tag so the Release workflow
+7. **Tag the release** — for a requested release, once CI is green, tag so the Release workflow
    publishes a GitHub Release with notes extracted from CHANGELOG.txt
    (`scripts/release_notes.py`; a tag without a matching changelog section
    fails loudly):
 
    ```bash
    git tag vX.Y.Z && git push origin vX.Y.Z
-   gh run list --workflow Release --limit 1
+   gh run list --workflow Release --commit <tagged-head-sha>
    ```
 
 ## Extra gates for specific surfaces

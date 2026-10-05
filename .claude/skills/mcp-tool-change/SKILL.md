@@ -43,6 +43,11 @@ required step here, not an optional extra.
 
 ## The evaluation gate (run before shipping)
 
+Use only the disposable eval database. Confirm port 8877 is free and the
+verifier points to that eval server, not a live tracker. Track the launched
+server PID, wait for health/readiness, and stop only that process afterward.
+Do not leave an unauthenticated/background test service running.
+
 ```bash
 .venv/bin/python evals/seed_eval_board.py
 DATABASE_URL=sqlite:///evals/eval_board.db TASK_TRACKER_API_KEY=eval-key \
@@ -58,5 +63,5 @@ harness (`evals/evaluation.py`, needs `ANTHROPIC_API_KEY`; see
 `evals/README.md`) and read the agent feedback in the report — low accuracy
 means the descriptions need work, not that the model is weak.
 
-Ship via the `ship-release` skill; describe new tools in the changelog by
+For an authorized release, use the `ship-release` skill; describe new tools in the changelog by
 name so agents can find them in history.

@@ -27,9 +27,10 @@ answer.
 
 3. **Update the stamping heuristic** in `app/migrate.py`. It detects databases
    without `alembic_version` and decides which revision they match by
-   inspecting the `tasks` columns (currently: `external_id` present → head,
-   absent → `0001`). When your revision adds a column, make that column the
-   new marker and bump `HEAD_REVISION`; otherwise a fresh `create_all`-shaped
+   inspecting actual tables and columns. Current code distinguishes
+   `external_id`, ingestion tables and `last_shown_at`; read the full chain
+   and latest migration rather than assuming `external_id` means head.
+   Add an unambiguous marker for the new revision and bump `HEAD_REVISION`; otherwise a fresh `create_all`-shaped
    database (the test suite creates these) gets stamped too low and the
    upgrade fails on an already-existing column.
 

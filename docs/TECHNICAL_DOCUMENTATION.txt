@@ -1,3 +1,25 @@
+Version 0.20.2 — 2026-10-05
+
+Instruction-only release. Four agent playbooks in .claude/skills changed after the
+2026-09-28 skills audit: ship-release, daily-task-ritual, db-schema-change and
+mcp-tool-change. ship-release now separates a local commit from publication:
+push, tag and deploy run only for a requested release, and CI is looked up by the
+pushed or tagged commit SHA and followed through completion. daily-task-ritual
+reproduces runs with --no-work --no-notify (daily_ritual.py skips Telegram
+delivery only with --no-notify) and treats scheduler installation as a separate
+explicit request. db-schema-change describes the stamping heuristic as coded in
+app/migrate.py (external_id, ingestion tables, last_shown_at; HEAD_REVISION 0004).
+mcp-tool-change requires the disposable eval database, a free port 8877 and
+stopping the launched eval server by its own PID.
+
+No application code, schema, dependency or runtime state changed; the only code
+edit is app_version in app/config.py. Committed on codex/autonomy-0.20.0 without
+merge, push, tag or deploy. automation/.watch_state.json (tracked runtime state)
+and .triage/ are not part of this commit.
+
+Validation: Ruff and the full pytest suite, same counts as 0.20.1.
+Rollback: revert only the Version 0.20.2 commit. Pre-change source: c2c0752.
+
 Version 0.20.1 — 2026-10-01
 
 Telegram candidate details are now deterministic source excerpts. Extraction and

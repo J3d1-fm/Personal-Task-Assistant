@@ -1,5 +1,33 @@
 Personal Task Assistant Changelog
 
+Version 0.20.2 - 2026-10-05
+
+Agent playbook scope:
+- Added a Scope section to .claude/skills/ship-release/SKILL.md: a request to
+  edit or commit does not authorize pushing main, creating a public release or
+  deploying. Publication steps run only when a release or push was requested;
+  the current branch and unrelated changes are preserved.
+- Changed the CI checks in ship-release from `gh run list --limit 1` to a lookup
+  by the pushed or tagged commit SHA, followed through completion. The latest
+  run in the list can belong to a different commit.
+- Narrowed the daily-task-ritual skill description and stated that a written
+  digest is not proof of delivery. Manual reproduction now uses
+  `--no-work --no-notify`; `--no-work` alone can still send Telegram
+  notifications. Installing or changing the scheduler requires an explicit
+  scheduling request; debugging a missed run does not authorize a new job or
+  the opt-in work loop.
+- Updated the stamping description in db-schema-change to match app/migrate.py:
+  the heuristic checks external_id, the ingestion tables and last_shown_at, so
+  external_id alone no longer means head.
+- Added eval-gate precautions to mcp-tool-change: only the disposable eval
+  database, port 8877 confirmed free, the verifier pointed at the eval server,
+  the launched server stopped by its own PID.
+- Updated the TXT technical documentation.
+
+- Bumped the app version from 0.20.1 to 0.20.2. Instruction-only change from the
+  2026-09-28 skills audit: no application code, dependency, migration, poller
+  restart, hosted deploy, GitHub push or tag.
+
 Version 0.20.1 - 2026-10-01
 
 Source-bound Telegram explanations:

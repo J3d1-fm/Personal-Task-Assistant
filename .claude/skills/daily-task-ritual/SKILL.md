@@ -1,6 +1,7 @@
 ---
 name: daily-task-ritual
-description: The automation layer — the once-a-day ritual (launchd at 15:00 -> daily_ritual.py -> optional agent work loop), Telegram delivery of the digest (text + optional macOS voice note via notify.py), and the continuous watch loop (watch.py — reminders, review requests with inline buttons, agent trigger). How each is wired, run, extended, debugged, and the safety model. Use this whenever asked about the daily/scheduled run, the digest, notifications/напоминания, review buttons, "почему не сработала автоматизация", changing the schedule or what the agent may do unattended, or before editing anything under automation/.
+description: >-
+  Maintain and debug this repository’s daily digest, optional bounded agent work loop, Telegram notifications and watch scheduler. Use for automation/ changes, missed runs, delivery or scheduling questions. Debug runs stay local with --no-work --no-notify; install or enable scheduling only for an explicit request.
 ---
 
 # The daily task ritual
@@ -15,7 +16,9 @@ split, both in `automation/`:
    `automation/logs/` ordered by what needs the human first: overdue,
    waiting-review, blocked, unassigned-to-triage, due-soon, then the agent
    side. This is the guaranteed daily deliverable — the human always gets "here
-   is your board today" even if the agent layer is off or fails.
+   is your board today" even if the agent layer is off or fails, provided
+   the tracker read and notification delivery actually succeed. A written
+   digest is not proof of delivery.
 2. **Agent work loop (opt-in, `DAILY_RITUAL_WORK=1`)** — gives a model ONLY
    the `task_assistant_*` MCP tools and the worker instructions, then it
    claims -> acts -> finishes tasks to `waiting_review`. What it did is folded
@@ -49,8 +52,9 @@ launchd on macOS (`automation/com.taskassistant.daily.plist`, 15:00 local),
 a systemd user timer or crontab entry on Linux. All of them run
 `automation/daily_run.sh` -> `automation/daily_ritual.py`; the runner reuses a
 running tracker or starts a temporary one for the duration and stops it after.
-The user runs install.sh themselves — it schedules an agent that acts on their
-behalf, so it is never auto-loaded.
+Install or change the scheduler only for an explicit scheduling request,
+using the existing installation. Debugging a missed run does not authorize
+a new/duplicate job or enabling the opt-in work loop.
 
 Docker: the `ritual` service in `docker-compose.yml` runs
 `automation/scheduler.py`, which sleeps until `RITUAL_TIME` (env, local to
@@ -84,9 +88,9 @@ service. Self-hosting guide: `docs/SELF_HOSTING.md`.
 
 - Check `automation/logs/run-<date>.log` and `launchd.err.log`.
 - Confirm the job: `launchctl print gui/$(id -u)/com.taskassistant.daily`.
-- Reproduce by hand: `automation/daily_run.sh --no-work` (digest only) or
-  `.venv/bin/python automation/daily_ritual.py --no-work` against a running
-  tracker.
+- Reproduce by hand: `automation/daily_run.sh --no-work --no-notify` (local digest only) or
+  `.venv/bin/python automation/daily_ritual.py --no-work --no-notify` against a running
+  tracker. `--no-work` alone can still send Telegram notifications.
 - No digest usually means the tracker was unreachable (API key or URL) — the
   script logs which.
 
