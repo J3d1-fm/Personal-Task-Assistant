@@ -21,3 +21,5 @@ credentials*.json
 client_secret*.json
 service-account*.json
 *service_account*.json
+automation/.watch_state.json
+.triage/

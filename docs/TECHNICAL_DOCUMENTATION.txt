@@ -1,3 +1,21 @@
+Version 0.21.1 — 2026-10-19
+
+Repository hygiene only; no runtime change. automation/.watch_state.json is no
+longer tracked (git rm --cached, file kept on disk) and is listed in .gitignore
+together with .triage/ (personal triage session state). The running watch loop
+and polling adapter were not restarted and their state files were not edited.
+Behaviour without the state file (automation/watch.py load_state): the loop
+starts with an empty review_notified map; due reminders are debounced by the
+tracker (reminder_last_sent_at) and are not re-sent; tasks currently in
+waiting_review are announced once more, as on any fresh install.
+Caveat: after this commit, switching the working copy to a branch that still
+tracks automation/.watch_state.json and back deletes the file from disk (git
+removes a tracked file on checkout away from it); the watch loop recreates it
+on the next tick and only re-announces the tasks currently in review.
+Committed on codex/autonomy-0.20.0 without merge, push, tag or deploy.
+Validation: Ruff and the full pytest suite.
+Rollback: revert only the Version 0.21.1 commit. Pre-change source: 1974bc9.
+
 Version 0.21.0 — 2026-10-05
 
 Implemented opt-in macOS command execution under sandbox-exec. Architecture,

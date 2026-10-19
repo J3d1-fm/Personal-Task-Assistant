@@ -1,5 +1,23 @@
 Personal Task Assistant Changelog
 
+Version 0.21.1 - 2026-10-19
+
+Repository hygiene:
+- Stopped tracking automation/.watch_state.json in git (git rm --cached; the
+  file stays on disk). It is the watch loop's runtime state (which review
+  requests were already announced) and was always showing as modified, so the
+  working copy was never clean and a careless commit would publish runtime
+  state. automation/watch.py already starts from an empty state when the file
+  is missing: due reminders are debounced server-side by reminder_last_sent_at
+  and are not re-sent; only tasks currently in waiting_review would be
+  announced once more.
+- Added automation/.watch_state.json and .triage/ (personal triage session
+  state, previously untracked and unignored) to .gitignore.
+- Caveat: after this commit, checking the working copy out to a branch that
+  still tracks the file and back again deletes automation/.watch_state.json
+  from disk; the watch loop then rebuilds it on its next tick.
+- Bumped the app version from 0.21.0 to 0.21.1.
+
 Version 0.21.0 - 2026-10-05
 
 Isolated preparation worker:
