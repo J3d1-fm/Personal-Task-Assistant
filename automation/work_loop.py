@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Agent work loop for the daily ritual (opt-in, requires ANTHROPIC_API_KEY).
+"""Agent work loop over the Anthropic API (opt-in, requires ANTHROPIC_API_KEY).
 
 Gives an Anthropic model ONLY the Personal Task Assistant MCP tools and the
 task-board-worker instructions, then lets it work the codex queue:
@@ -15,8 +15,11 @@ rails, enforced here rather than trusted to the prompt:
 - It may claim at most `max_tasks` tasks per run; after that the claim tool
   refuses, so an unattended run cannot run away.
 
-This module is imported by daily_ritual.py only when DAILY_RITUAL_WORK is
-enabled. Run it manually once before trusting it on a schedule.
+This module is reached through work_runner.py (WORK_RUNNER=api) from the watch
+loop (WATCH_WORK=1). The daily ritual does not use it: since 0.22.1 the ritual
+only writes the digest and execution lives in the hourly agent runner and the
+Claude dispatch pass — see automation/README.md, "Where execution lives". Run
+it manually once before trusting it on a schedule.
 """
 
 from __future__ import annotations

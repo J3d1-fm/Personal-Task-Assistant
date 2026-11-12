@@ -74,8 +74,9 @@ docker compose up -d
 ```
 
 That starts the tracker (with automatic schema migrations) and the daily
-ritual: a prioritized digest of your board every day at `RITUAL_TIME`, and —
-opt-in — an agent that works your queue and hands results back for review.
+ritual: a prioritized digest of your board every day at `RITUAL_TIME`. Working
+the queue is a separate, opt-in agent loop (the watch loop) — the ritual itself
+only reports.
 No Docker? Native macOS (launchd) and Linux (systemd/cron) schedules install
 with `automation/install.sh`. Full guide, including the safety model of the
 unattended agent: `docs/SELF_HOSTING.md`.
@@ -140,14 +141,17 @@ See `evals/README.md`.
 
 `automation/` gives the assistant a pulse and a voice:
 
-- **Daily ritual** (15:00 local): always writes a prioritized digest (overdue,
-  waiting-your-review, blocked, unassigned, agent queue); with the opt-in
-  agent work loop enabled, an agent also claims codex tasks and finishes them
-  to `waiting_review` for your approval. The agent can run entirely locally
-  through a headless Claude Code session on your existing subscription
-  (`WORK_RUNNER=claude` — no API key, no per-token billing) or over the
-  Anthropic API; either way the safety rails are enforced in the MCP server
-  itself (worker mode: never closes tasks, claim budget).
+- **Daily ritual** (15:00 local): writes a prioritized digest (overdue,
+  waiting-your-review, blocked, unassigned, agent queue) and never touches the
+  board. Since 0.22.1 it does not execute tasks at all — that is the work
+  loop's job below (see automation/README.md, "Where execution lives").
+- **Agent work loop** (opt-in, through the watch loop or the sandbox
+  executor): claims codex tasks and finishes them to `waiting_review` for your
+  approval. It can run entirely locally through a headless Claude Code session
+  on your existing subscription (`WORK_RUNNER=claude` — no API key, no
+  per-token billing) or over the Anthropic API; either way the safety rails are
+  enforced in the MCP server itself (worker mode: never closes tasks, claim
+  budget).
 - **Telegram delivery**: with `TELEGRAM_BOT_TOKEN` and
   `TELEGRAM_NOTIFY_CHAT_ID` set, the digest arrives as a Telegram message
   instead of only landing in a log file — optionally with a spoken voice-note

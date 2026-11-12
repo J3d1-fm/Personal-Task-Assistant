@@ -1,5 +1,38 @@
 Personal Task Assistant Changelog
 
+Version 0.22.1 - 2026-11-12
+
+Daily ritual is digest-only; the dead in-ritual work loop is gone:
+- Decision: agent execution lives in the hourly agent runner and the Claude
+  dispatch pass (automation/CLAUDE_DISPATCH.txt, 0.22.0), not in the daily
+  ritual. Recorded in automation/README.md, "Where execution lives".
+- Removed the opt-in work leg from automation/daily_ritual.py: the
+  DAILY_RITUAL_WORK gate, the work_runner import, the post-work re-fetch, and
+  the whole "worked this cycle" rendering path (digest and spoken script). The
+  gate was never set in any .env, so all 81 run logs from 2026-08-07 to
+  2026-11-12 printed "_Рабочий цикл агента в этот раз не запускался._" — a
+  promise of an executor that did not exist; a second executor at 15:00 would
+  only race the hourly runner for the same claims. That line (and its English
+  twin) is gone from the digest; the "Agent side" section now just lists the
+  agent-ready queue.
+- daily_ritual.py still accepts --no-work and --max-tasks and ignores them
+  (hidden in --help), so documented invocations and RITUAL_ARGS keep working.
+- The work-loop machinery is untouched and still reachable from the watch loop
+  (WATCH_WORK=1) and the sandbox executor (WORK_RUNNER=sandbox): work_runner.py,
+  work_loop.py, claude_work.py, sandbox_work.py, with all rails and tests as
+  before.
+- Docs that promised ritual-side execution now match the code: automation/
+  README.md, README.md, docs/SELF_HOSTING.md, docs/SANDBOX_EXECUTOR.txt,
+  .claude/skills/daily-task-ritual/SKILL.md, .env.example (DAILY_RITUAL_WORK
+  dropped), docker-compose.yml (DAILY_RITUAL_WORK/ANTHROPIC_API_KEY/
+  DAILY_RITUAL_MODEL no longer passed to the ritual service), daily_run.sh,
+  install.sh and scheduler.py hints now use --no-notify.
+- tests/test_daily_ritual.py: the worked-task cases are replaced by a
+  regression test that the digest reports the agent queue and never claims a
+  work loop ran or did not, in both languages.
+- Bumped the app version from 0.22.0 to 0.22.1. No server, schema or API
+  change.
+
 Version 0.22.0 - 2026-11-12
 
 Telegram tasks without the owner's button; Claude dispatches and accepts:

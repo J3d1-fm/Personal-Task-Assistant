@@ -29,10 +29,11 @@ You get two services:
 
 - **tracker** — the board API on `127.0.0.1:8000`, SQLite persisted in the
   `tracker-data` volume, schema migrated automatically on start.
-- **ritual** — the daily worker: at `RITUAL_TIME` (default 15:00) it writes a
-  prioritized digest of your board; with `DAILY_RITUAL_WORK=1` and an
-  `ANTHROPIC_API_KEY` in `.env` it also works the codex queue through the MCP
-  server and reports what it moved to review. With `TELEGRAM_BOT_TOKEN` and
+- **ritual** — the daily digest: at `RITUAL_TIME` (default 15:00) it writes a
+  prioritized digest of your board and nothing else. It never changes the
+  board; working the queue is the watch loop's or your own runner's job (since
+  0.22.1 — see automation/README.md "Where execution lives"). With
+  `TELEGRAM_BOT_TOKEN` and
   `TELEGRAM_NOTIFY_CHAT_ID` in `.env` the digest is also delivered to your
   Telegram chat (the spoken voice note is macOS-only and skips itself in
   Docker).
@@ -64,7 +65,7 @@ docker compose exec ritual sh -c 'cat automation/logs/digest-*.md | tail -60'
 Run the ritual immediately instead of waiting for the schedule:
 
 ```bash
-docker compose exec ritual python automation/daily_ritual.py --no-work
+docker compose exec ritual python automation/daily_ritual.py --no-notify
 ```
 
 ### Web UI note
@@ -102,14 +103,15 @@ tracker or starts a temporary one just for the run.
 
 ## Safety model (what the unattended agent can and cannot do)
 
-- The scheduled agent has **only** the `task_assistant_*` MCP tools — no
-  shell, no repo, no web access.
+- The daily ritual is read-only: digest, no writes to the board.
+- The optional work loop (watch loop with `WATCH_WORK=1`, or the sandbox
+  executor) has **only** the `task_assistant_*` MCP tools — no shell, no repo,
+  no web access.
 - It can never mark a task `done`; its terminal state is `waiting_review`, so
   you approve everything it produces. This is enforced in code
   (`automation/work_loop.py`), not just requested in a prompt, and covered by
   tests.
-- `--max-tasks` (default 3, via `RITUAL_ARGS`) caps how much it claims per run.
-- Without `DAILY_RITUAL_WORK=1` it is read-only: digest, no writes.
+- `WATCH_WORK_MAX_TASKS` (default 3) caps how much it claims per kick.
 
 ## Upgrading
 

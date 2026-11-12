@@ -1,34 +1,38 @@
 ---
 name: daily-task-ritual
 description: >-
-  Maintain and debug this repository’s daily digest, optional bounded agent work loop, Telegram notifications and watch scheduler. Use for automation/ changes, missed runs, delivery or scheduling questions. Debug runs stay local with --no-work --no-notify; install or enable scheduling only for an explicit request.
+  Maintain and debug this repository’s daily digest, optional bounded agent work loop, Telegram notifications and watch scheduler. Use for automation/ changes, missed runs, delivery or scheduling questions. Debug runs stay local with --no-notify; install or enable scheduling only for an explicit request.
 ---
 
 # The daily task ritual
 
-Once a day the assistant should check the board and move work forward without
-the human kicking it off. That runs in two layers with a deliberate safety
-split, both in `automation/`:
+Once a day the assistant should check the board and tell the human what is on
+it. Reporting and executing are deliberately separate, both in `automation/`:
 
-1. **Deterministic layer (`automation/daily_ritual.py`)** — always runs, never
-   mutates the board. Health-checks the tracker, reads it over REST, classifies
-   the board (`build_situation`), and writes a dated digest to
-   `automation/logs/` ordered by what needs the human first: overdue,
+1. **The ritual (`automation/daily_ritual.py`)** — the whole of the daily run,
+   and read-only: it never mutates the board. Health-checks the tracker, reads
+   it over REST, classifies the board (`build_situation`), and writes a dated
+   digest to `automation/logs/` ordered by what needs the human first: overdue,
    waiting-review, blocked, unassigned-to-triage, due-soon, then the agent
-   side. This is the guaranteed daily deliverable — the human always gets "here
-   is your board today" even if the agent layer is off or fails, provided
-   the tracker read and notification delivery actually succeed. A written
-   digest is not proof of delivery.
-2. **Agent work loop (opt-in, `DAILY_RITUAL_WORK=1`)** — gives a model ONLY
+   queue. This is the guaranteed daily deliverable — "here is your board today"
+   — provided the tracker read and notification delivery actually succeed. A
+   written digest is not proof of delivery.
+2. **Agent work loop (opt-in, NOT part of the ritual)** — gives a model ONLY
    the `task_assistant_*` MCP tools and the worker instructions, then it
-   claims -> acts -> finishes tasks to `waiting_review`. What it did is folded
-   back into the digest. `WORK_RUNNER` picks the backend
-   (`automation/work_runner.py`): `claude` = headless Claude Code CLI on the
-   user's subscription (no API key; needs `claude /login` once and
+   claims -> acts -> finishes tasks to `waiting_review`. Reached from the watch
+   loop (`WATCH_WORK=1`) or the sandbox executor; `WORK_RUNNER` picks the
+   backend (`automation/work_runner.py`): `claude` = headless Claude Code CLI
+   on the user's subscription (no API key; needs `claude /login` once and
    `WORK_CLAUDE_BIN` for launchd), `api`/unset = the Anthropic-API loop in
    `work_loop.py` (needs `ANTHROPIC_API_KEY`). Both run behind the SAME rails,
    enforced in the MCP server's worker mode (`TASK_MCP_WORKER_MODE`,
    `TASK_MCP_CLAIM_BUDGET` — refuses done/cancelled, caps claims).
+   The ritual had its own copy of this gate behind `DAILY_RITUAL_WORK`; it was
+   never enabled and was removed in 0.22.1, because execution lives in the
+   hourly agent runner and the Claude dispatch pass
+   (`automation/CLAUDE_DISPATCH.txt`). Do not re-add it without deciding how it
+   and the hourly runner share claims — see automation/README.md, "Where
+   execution lives".
 
 Since 0.9.0 two more pieces live in `automation/`:
 
@@ -71,12 +75,12 @@ service. Self-hosting guide: `docs/SELF_HOSTING.md`.
 
 ## Safety model (enforced in code, not the prompt)
 
-- The deterministic layer never writes to the board.
+- The ritual never writes to the board.
 - The agent gets no shell, repo, or web access — only the MCP tools.
 - `work_loop._dispatch` rejects `update_task(status="done")`: only the human
   closes tasks. The agent's terminal state is `waiting_review`.
-- `--max-tasks` caps claims per run; over budget, the claim tool refuses, so an
-  unattended run cannot run away.
+- `WATCH_WORK_MAX_TASKS` caps claims per kick; over budget, the claim tool
+  refuses, so an unattended run cannot run away.
 - These rails have unit tests (`tests/test_work_loop.py`) that use no API key —
   keep them green when touching the loop.
 
@@ -96,9 +100,9 @@ service. Self-hosting guide: `docs/SELF_HOSTING.md`.
 
 - Check `automation/logs/run-<date>.log` and `launchd.err.log`.
 - Confirm the job: `launchctl print gui/$(id -u)/com.taskassistant.daily`.
-- Reproduce by hand: `automation/daily_run.sh --no-work --no-notify` (local digest only) or
-  `.venv/bin/python automation/daily_ritual.py --no-work --no-notify` against a running
-  tracker. `--no-work` alone can still send Telegram notifications.
+- Reproduce by hand: `automation/daily_run.sh --no-notify` (local digest only) or
+  `.venv/bin/python automation/daily_ritual.py --no-notify` against a running
+  tracker. Without `--no-notify` a manual run really does send Telegram.
 - No digest usually means the tracker was unreachable (API key or URL) — the
   script logs which.
 

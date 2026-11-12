@@ -1,22 +1,21 @@
 #!/usr/bin/env python3
 """Daily task ritual for Personal Task Assistant.
 
-Runs once a day (via launchd, see automation/README.md). Two layers:
+Runs once a day (via launchd, see automation/README.md) and does one thing:
+health-check the tracker, read the board over REST, build a situation report,
+and write a dated digest, so the human always gets "here is your board today".
+The ritual never mutates the board.
 
-1. Deterministic, always-runs: health-check the tracker, read the board over
-   REST, build a situation report, and write a dated digest so the human
-   always gets "here is your board today" even if nothing else runs.
-2. Optional agent work loop: if enabled and an ANTHROPIC_API_KEY is present,
-   an agent works the codex queue (claim -> do what it safely can -> finish
-   to waiting_review) via the MCP server. See automation/work_loop.py.
-
-The deterministic layer never mutates the board; the agent layer only ever
-advances tasks to waiting_review, never to done — the human closes tasks.
+Working the tasks is deliberately NOT part of the ritual. Execution lives in
+the hourly agent runner and the Claude dispatch pass (see
+automation/CLAUDE_DISPATCH.txt); the ritual only reports the board, including
+what is queued for the agent. The old in-ritual work loop behind
+DAILY_RITUAL_WORK was never switched on and was removed in 0.22.1 — see
+automation/README.md, "Where execution lives".
 
 Usage:
-    python automation/daily_ritual.py                 # digest, + work loop if enabled
-    python automation/daily_ritual.py --no-work       # digest only
-    python automation/daily_ritual.py --max-tasks 3   # cap agent work loop
+    python automation/daily_ritual.py                 # digest
+    python automation/daily_ritual.py --no-notify     # digest without Telegram
 """
 
 from __future__ import annotations
@@ -101,10 +100,6 @@ STRINGS = {
         "due_soon": ("Due within 24h", "Nothing due in the next day."),
         "agent_side": "## Agent side",
         "agent_queue": ("Agent-ready queue", "Agent queue is empty."),
-        "no_work_run": "_Agent work loop was not run this cycle._",
-        "worked": "Worked this cycle",
-        "nothing_worked": "Nothing to work.",
-        "still_ready": ("Still agent-ready", "Agent queue is empty."),
         "due": "DD",
         "no_due": "no DD",
         "from": "from",
@@ -120,10 +115,6 @@ STRINGS = {
         "due_soon": ("Дедлайн в ближайшие 24 часа", "В ближайшие сутки дедлайнов нет."),
         "agent_side": "## Сторона агента",
         "agent_queue": ("Очередь агента", "Очередь агента пуста."),
-        "no_work_run": "_Рабочий цикл агента в этот раз не запускался._",
-        "worked": "Сделано за цикл",
-        "nothing_worked": "Нечего было делать.",
-        "still_ready": ("Ещё в очереди агента", "Очередь агента пуста."),
         "due": "срок",
         "no_due": "без срока",
         "from": "из",
@@ -149,26 +140,7 @@ def _section(pair: tuple[str, str], tasks: list[dict], t: dict) -> list[str]:
     return [f"### {title} ({len(tasks)})", *[_line(task, t) for task in tasks], ""]
 
 
-def _worked_lines(worked: list[dict], t: dict) -> list[str]:
-    """Bullets for tasks the agent finished, each with its hand-off report."""
-    try:
-        from work_report import latest_work_report
-    except ImportError:
-        sys.path.insert(0, str(ROOT / "automation"))
-        from work_report import latest_work_report
-
-    lines: list[str] = []
-    for task in worked:
-        lines.append(_line(task, t) + " → waiting_review")
-        report = latest_work_report(task.get("description"))
-        if report:
-            if len(report) > 900:
-                report = report[:900] + "…"
-            lines += [f"  > {row}" for row in report.splitlines() if row.strip()]
-    return lines
-
-
-def render_digest(situation: Situation, worked: list[dict] | None = None, lang: str = "en") -> str:
+def render_digest(situation: Situation, lang: str = "en") -> str:
     """Human-facing daily digest. Ordered by what needs the human first."""
     s = situation
     t = STRINGS.get(lang, STRINGS["en"])
@@ -194,13 +166,7 @@ def render_digest(situation: Situation, worked: list[dict] | None = None, lang: 
     lines += _section(t["due_soon"], s.due_soon, t)
 
     lines += [t["agent_side"], ""]
-    if worked is None:
-        lines += _section(t["agent_queue"], s.agent_ready, t)
-        lines += [t["no_work_run"], ""]
-    else:
-        lines += [f"### {t['worked']} ({len(worked)})"]
-        lines += _worked_lines(worked, t) if worked else [t["nothing_worked"]]
-        lines += ["", *(_section(t["still_ready"], s.agent_ready, t) if s.agent_ready else [])]
+    lines += _section(t["agent_queue"], s.agent_ready, t)
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -214,7 +180,7 @@ def ru_plural(count: int, one: str, few: str, many: str) -> str:
     return f"{count} {many}"
 
 
-def _render_spoken_ru(s: Situation, worked: list[dict] | None) -> str:
+def _render_spoken_ru(s: Situation) -> str:
     tasks_of = lambda items: ", ".join(t["title"] for t in items[:3])  # noqa: E731
     sentences = [f"Привет. На доске {ru_plural(s.total_active, 'активная задача', 'активные задачи', 'активных задач')}."]
     if s.overdue:
@@ -229,20 +195,17 @@ def _render_spoken_ru(s: Situation, worked: list[dict] | None) -> str:
         sentences.append(f"Без владельца: {len(s.needs_triage)}.")
     if s.due_soon:
         sentences.append(f"Дедлайн в ближайшие сутки у {ru_plural(len(s.due_soon), 'задачи', 'задач', 'задач')}.")
-    if worked:
-        sentences.append(f"Агент отправил в ревью: {tasks_of(worked)}.")
-        sentences.append("Подробные отчёты по каждой задаче — в текстовом дайджесте.")
-    elif s.agent_ready:
+    if s.agent_ready:
         sentences.append(f"Для агента готово: {len(s.agent_ready)}.")
     return " ".join(sentences)
 
 
-def render_spoken(situation: Situation, worked: list[dict] | None = None, lang: str = "en") -> str:
+def render_spoken(situation: Situation, lang: str = "en") -> str:
     """Short natural-language script for the voice digest — counts and the few
     hottest items by title, no ids or urls, comfortably under a minute."""
     s = situation
     if lang == "ru":
-        return _render_spoken_ru(s, worked)
+        return _render_spoken_ru(s)
 
     def plural(count: int, noun: str) -> str:
         return f"{count} {noun}{'' if count == 1 else 's'}"
@@ -262,11 +225,7 @@ def render_spoken(situation: Situation, worked: list[dict] | None = None, lang: 
         sentences.append(f"{plural(len(s.needs_triage), 'task')} still need an owner.")
     if s.due_soon:
         sentences.append(f"{plural(len(s.due_soon), 'task')} due within a day.")
-    if worked:
-        titles = ", ".join(t["title"] for t in worked[:3])
-        sentences.append(f"The agent finished {plural(len(worked), 'task')} to review: {titles}.")
-        sentences.append("Detailed reports for each are in the text digest.")
-    elif s.agent_ready:
+    if s.agent_ready:
         sentences.append(f"{plural(len(s.agent_ready), 'task')} ready for the agent.")
     return " ".join(sentences)
 
@@ -318,10 +277,13 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Run the daily task ritual.")
     parser.add_argument("--url", default=DEFAULT_URL, help="Task tracker base URL")
     parser.add_argument("--api-key", default=os.getenv("TASK_TRACKER_API_KEY", ""), help="Tracker API key")
-    parser.add_argument("--no-work", action="store_true", help="Digest only; skip the agent work loop")
     parser.add_argument("--no-notify", action="store_true", help="Skip Telegram delivery of the digest")
-    parser.add_argument("--max-tasks", type=int, default=3, help="Max tasks the agent work loop may claim")
     parser.add_argument("--now", default=None, help="Override 'now' as ISO 8601 (testing)")
+    # The ritual has been digest-only since 0.22.1. These work-loop flags are
+    # accepted and ignored so documented invocations (daily_run.sh --no-work,
+    # RITUAL_ARGS="--max-tasks 3") keep working instead of dying on argparse.
+    parser.add_argument("--no-work", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--max-tasks", type=int, default=None, help=argparse.SUPPRESS)
     args = parser.parse_args()
 
     if not args.api_key or args.api_key == "change-me":
@@ -339,25 +301,13 @@ def main() -> int:
 
     situation = build_situation(tasks, now)
 
-    worked: list[dict] | None = None
-    work_enabled = not args.no_work and os.getenv("DAILY_RITUAL_WORK", "").lower() in ("1", "true", "yes", "on")
-    if work_enabled:
-        try:
-            from work_runner import run_work  # local import: only needed when enabled
-        except ImportError:
-            sys.path.insert(0, str(ROOT / "automation"))
-            from work_runner import run_work
-        worked = run_work(args.url, args.api_key, max_tasks=args.max_tasks)
-        # Re-fetch so the digest reflects post-work state.
-        situation = build_situation(fetch_board(args.url, args.api_key), now)
-
     lang = assistant_lang()
-    digest = render_digest(situation, worked=worked, lang=lang)
+    digest = render_digest(situation, lang=lang)
     path = write_digest(digest, now)
     print(digest)
     print(f"\n(wrote {path})")
     if not args.no_notify:
-        notify_digest(digest, render_spoken(situation, worked=worked, lang=lang), now, lang=lang)
+        notify_digest(digest, render_spoken(situation, lang=lang), now, lang=lang)
     return 0
 
 

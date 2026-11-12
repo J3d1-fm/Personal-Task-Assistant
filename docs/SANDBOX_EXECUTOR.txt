@@ -66,7 +66,8 @@ writable sandbox and is not editable by the model.
 
 AUTHORIZED RUNS (NOT ENABLED BY THIS RELEASE)
 - Tracker: select WORK_RUNNER=sandbox in the existing authorized daily/watch
-  environment. Existing DAILY_RITUAL_WORK/WATCH_WORK opt-in gates still apply.
+  environment. The existing WATCH_WORK opt-in gate still applies (the daily
+  ritual no longer executes anything since 0.22.1).
   Or run automation/sandbox_work.py --queue tracker --max-tasks 1 using the existing
   TASK_TRACKER_URL and TASK_TRACKER_API_KEY environment. Do not paste keys in argv.
 - Pult: ~/ClaudeCode/pult/scripts/sandbox-worker.sh --max-tasks 1

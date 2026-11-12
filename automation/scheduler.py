@@ -9,7 +9,7 @@ the next day still happens.
 
 Environment:
     RITUAL_TIME   when to run, HH:MM 24h (default 15:00)
-    RITUAL_ARGS   extra args for daily_ritual.py, e.g. "--max-tasks 5"
+    RITUAL_ARGS   extra args for daily_ritual.py, e.g. "--no-notify"
     plus everything daily_ritual.py itself reads (TASK_TRACKER_URL, keys, ...).
 """
 

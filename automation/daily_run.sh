@@ -5,8 +5,8 @@
 # tracker running (run-local.command), this reuses it and leaves it alone.
 #
 # Reads configuration from the repo's .env (TASK_TRACKER_API_KEY, DATABASE_URL,
-# and — to enable the agent work loop — DAILY_RITUAL_WORK=1 plus
-# ANTHROPIC_API_KEY).
+# Telegram delivery). The ritual only writes the digest; it does not work the
+# queue — see automation/README.md "Where execution lives".
 set -euo pipefail
 export PYTHONUNBUFFERED=1
 

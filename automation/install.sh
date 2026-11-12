@@ -130,7 +130,7 @@ install_macos() {
   echo "Run it once now to confirm it works end to end:"
   echo "  launchctl kickstart -k $GUI/$LABEL"
   echo "  # or directly, watching the output:"
-  echo "  automation/daily_run.sh --no-work"
+  echo "  automation/daily_run.sh --no-notify"
 }
 
 # ---------- Linux: systemd user timer, crontab fallback ----------
@@ -200,7 +200,7 @@ install_linux_cron() {
   mkdir -p "$REPO/automation/logs"
   (crontab -l 2>/dev/null | grep -v "$MARK"; echo "$LINE") | crontab -
   echo "Installed a 15:00 crontab entry for the daily ritual."
-  echo "Run it once now to confirm:  automation/daily_run.sh --no-work"
+  echo "Run it once now to confirm:  automation/daily_run.sh --no-notify"
 }
 
 case "$OS" in

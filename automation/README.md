@@ -4,19 +4,13 @@ Runs once a day (15:00 local by default) to check the board and move work
 forward without you starting it. Deploy shapes: launchd on macOS, systemd/cron
 on Linux (both via `install.sh`), or the self-scheduling `ritual` service in
 `docker-compose.yml` (`scheduler.py`, time set by `RITUAL_TIME`) — see
-`docs/SELF_HOSTING.md` for the standalone deployment. Two layers:
+`docs/SELF_HOSTING.md` for the standalone deployment.
 
-- **Digest (always):** `daily_ritual.py` reads the board and writes
-  `logs/digest-<date>.md` — overdue, waiting-your-review, blocked,
-  unassigned-to-triage, due-soon, and the agent queue. It never changes the
-  board, so you always get a report even if nothing else runs.
-- **Agent work loop (opt-in):** if enabled, an agent works the codex queue
-  (claim → do what it safely can → finish to `waiting_review`) through the MCP
-  server, and the digest reports what it did. Every finished task carries a
-  mandatory hand-off report (what was done, how, what to verify, what
-  remains): `finish_task` appends it to the task description as a dated
-  `(work)` note, the watch loop's review announcement leads with it, and the
-  daily digest prints it under the task in "Worked this cycle".
+**The ritual is a digest and nothing else.** `daily_ritual.py` reads the board
+and writes `logs/digest-<date>.md` — overdue, waiting-your-review, blocked,
+unassigned-to-triage, due-soon, and the agent queue. It never changes the
+board, so you always get a report even if nothing else runs. It does not work
+the tasks: see "Where execution lives" below.
 
 ## Prerequisites
 
@@ -44,56 +38,36 @@ The digest is written to `automation/logs/digest-<date>.md`; run logs are next
 to it. `daily_run.sh` reuses your running tracker if it finds one, otherwise it
 starts a temporary instance for the run and stops it afterward.
 
-## Enable the agent work loop
+## Where execution lives (decision, 2026-11-12, 0.22.1)
 
-The digest alone is safe and needs no API key. To let the agent actually take
-tasks into review, enable the work leg and pick how the model is paid for
-(`WORK_RUNNER`):
+**Agent execution lives in the hourly agent runner and the Claude dispatch
+pass, not in the daily ritual.** Concretely: the Pult wake pass (every 15
+minutes and on signal) routes and works tracker tasks per
+`CLAUDE_DISPATCH.txt` (0.22.0), Codex runs its own heartbeat per
+`AUTONOMY_RUNBOOK.txt`, and acceptance goes through an independent reviewer.
+The ritual's job is to tell the human what the board looks like once a day.
 
-**Local, no API billing (recommended when Claude Code is installed):** the
-loop runs through a headless Claude Code session on your existing
-subscription — no ANTHROPIC_API_KEY at all.
+Why the in-ritual work loop was removed instead of switched on: it had been
+gated on `DAILY_RITUAL_WORK`, that variable was never set in any `.env`, and
+all 81 run logs from 2026-08-07 to 2026-11-12 printed "_Рабочий цикл агента в
+этот раз не запускался._" — a promise of an executor that did not exist. A
+second executor started at 15:00 next to the hourly runner would mostly race
+it for the same claims, so the branch and the misleading digest line are gone
+(0.22.1). `daily_ritual.py` still accepts `--no-work` and `--max-tasks` and
+ignores them, so older documented invocations and `RITUAL_ARGS` do not break.
 
-```bash
-DAILY_RITUAL_WORK=1
-WORK_RUNNER=claude
-WORK_CLAUDE_BIN=/absolute/path/to/claude   # `which claude`; launchd has a minimal PATH
-# optional: WORK_MODEL=...    # --model override; unset uses the CLI default
-# optional: WORK_TIMEOUT=900  # seconds before the session is cut off
-```
-
-The session is isolated in code: it gets ONLY the task-assistant MCP server
-(`--strict-mcp-config`) with only its tools approved — no shell, repo, or web
-— and the MCP server itself runs in worker mode (refuses done/cancelled,
-enforces the claim budget; see docs/MCP.md "Worker mode"). Requires a
-one-time `claude /login` under the same user.
-
-**Anthropic API (the 0.6.0 path):**
-
-```bash
-DAILY_RITUAL_WORK=1
-ANTHROPIC_API_KEY=sk-ant-...
-# optional:
-# DAILY_RITUAL_MODEL=claude-sonnet-5   # the default; set to pick another tier
-```
-
-Then run it once manually and read the digest before scheduling relies on it:
-
-```bash
-set -a; . .env; set +a
-.venv/bin/python automation/daily_ritual.py --max-tasks 3
-```
-
-### What the agent may and may not do
-
-- It only has the `task_assistant_*` MCP tools — no shell, repo, or web.
-- It advances tasks to `waiting_review` only. It cannot mark anything `done` —
-  that stays your decision (enforced in `work_loop._dispatch`, not just asked
-  for in the prompt).
-- `--max-tasks` caps how many tasks it may claim per run.
-- For work it cannot truly finish from inside the tools (real code, outside
-  actions), it leaves notes on the task and either sends it to review with its
-  findings or marks it `blocked` with the reason.
+The work-loop machinery itself stays in the repo — it is still reachable from
+the watch loop (`WATCH_WORK=1`, also off by default) and from the sandbox
+executor (`WORK_RUNNER=sandbox`, see docs/SANDBOX_EXECUTOR.txt): backend
+selection in `work_runner.py`, the API loop in `work_loop.py`, the headless
+Claude Code loop in `claude_work.py`. Its rails are unchanged: only the
+`task_assistant_*` MCP tools (no shell, repo or web), `waiting_review` at most
+— never `done`, that stays the human's call (enforced in
+`work_loop._dispatch`) — a claim budget per run, and a mandatory hand-off
+report on every finished task (`finish_task` appends it to the description as
+a dated `(work)` note, and the watch loop's review announcement leads with
+it). If the ritual should ever execute again, add the branch back
+deliberately, with a plan for how it and the hourly runner share claims.
 
 ## Telegram delivery: the digest comes to you
 
@@ -148,10 +122,11 @@ once-a-day pulse is too slow for:
   The ✅ button is the human deciding — agents themselves still cannot close
   tasks.
 - **New agent-ready backlog** (opt-in `WATCH_WORK=1`) → kicks the same work
-  loop as the ritual, so a task assigned to the agent is picked up within one
-  interval instead of at 15:00. The backend follows `WORK_RUNNER` (local
-  Claude Code or the Anthropic API — see "Enable the agent work loop"); all
-  work-loop rails apply unchanged; `WATCH_WORK_MAX_TASKS` caps each kick.
+  loop, so a task assigned to the agent would be picked up within one interval.
+  Off by default and not in use: execution runs through the hourly agent runner
+  (see "Where execution lives"). The backend follows `WORK_RUNNER` (local
+  Claude Code, the Anthropic API, or the sandbox executor); all work-loop rails
+  apply unchanged; `WATCH_WORK_MAX_TASKS` caps each kick.
 
 ```bash
 automation/install.sh --watch            # launchd KeepAlive (macOS) / systemd
@@ -169,10 +144,10 @@ Env knobs: `WATCH_INTERVAL` (seconds, min 5), `WATCH_STATE` (state path).
 
 | File | Role |
 | --- | --- |
-| `daily_ritual.py` | Deterministic driver: health check, situation, digest, spoken script |
-| `work_loop.py` | Agent loop over the Anthropic API (WORK_RUNNER=api) |
+| `daily_ritual.py` | Deterministic driver: health check, situation, digest, spoken script (no execution) |
+| `work_loop.py` | Agent loop over the Anthropic API (WORK_RUNNER=api) — watch loop / sandbox only |
 | `claude_work.py` | Agent loop through headless Claude Code — subscription, no API key |
-| `work_runner.py` | Backend selector (`WORK_RUNNER`) shared by ritual and watch |
+| `work_runner.py` | Backend selector (`WORK_RUNNER`) used by the watch loop and the sandbox executor |
 | `notify.py` | Outbound Telegram: chunked messages, voice notes, review buttons |
 | `watch.py` | Reflex loop: reminders, review requests, agent trigger |
 | `daily_run.sh` | Scheduler entrypoint: tracker lifecycle + logging |

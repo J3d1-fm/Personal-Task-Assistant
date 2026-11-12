@@ -69,35 +69,23 @@ def test_digest_has_sections_and_counts():
     assert "## Needs you" in text
     assert "Waiting for your review (1)" in text
     assert "Blocked" in text
-    assert "_Agent work loop was not run this cycle._" in text
+    assert "## Agent side" in text
 
 
-def test_digest_reports_worked_tasks():
-    worked = [_task(id=9, title="did a thing", assignee="codex")]
-    s = build_situation([], NOW)
-    text = render_digest(s, worked=worked)
-    assert "Worked this cycle (1)" in text
-    assert "did a thing" in text
-    assert "waiting_review" in text
+def test_digest_reports_the_agent_queue_without_work_loop_claims():
+    """The ritual only reports; it must not claim a work loop ran or did not.
 
-
-def test_digest_shows_work_report_under_worked_task():
-    worked = [
-        _task(
-            id=9,
-            title="did a thing",
-            assignee="codex",
-            description=(
-                "original context\n\n"
-                "— 2026-07-07 14:59 (work): Собрал сводку по треду.\n"
-                "Проверить сумму в п.2. Осталось: согласовать дату."
-            ),
-        )
-    ]
-    text = render_digest(build_situation([], NOW), worked=worked)
-    assert "  > Собрал сводку по треду." in text
-    assert "  > Проверить сумму в п.2. Осталось: согласовать дату." in text
-    assert "original context" not in text
+    0.22.1 removed the dead in-ritual work loop: execution lives in the hourly
+    agent runner and the Claude dispatch pass, so the digest may not print the
+    old misleading "work loop was not run this cycle" promise in any language.
+    """
+    tasks = [_task(id=1, status="in_progress", assignee="codex", title="agent task")]
+    for lang in ("en", "ru"):
+        text = render_digest(build_situation(tasks, NOW), lang=lang)
+        assert "agent task" in text
+        assert "work loop" not in text.lower()
+        assert "Рабочий цикл" not in text
+        assert "не запускался" not in text
 
 
 def test_empty_board_is_all_clear():
@@ -124,14 +112,12 @@ def test_render_spoken_covers_the_hot_items():
     assert "1 task ready for the agent." in spoken
 
 
-def test_render_spoken_empty_board_and_worked():
+def test_render_spoken_empty_board():
     import daily_ritual
 
     spoken = daily_ritual.render_spoken(build_situation([], NOW))
     assert "Nothing is overdue." in spoken
-    worked = [_task(id=9, title="sorted inbox")]
-    spoken = daily_ritual.render_spoken(build_situation([], NOW), worked=worked)
-    assert "The agent finished 1 task to review: sorted inbox." in spoken
+    assert "agent" not in spoken
 
 
 def test_notify_digest_noop_when_unconfigured(monkeypatch):
@@ -203,7 +189,7 @@ def test_render_digest_and_spoken_in_russian():
     assert "## Нужен ты" in digest
     assert "Ждут твоего ревью (1)" in digest
     assert "готовы для агента" in digest
-    assert "_Рабочий цикл агента в этот раз не запускался._" in digest
+    assert "## Сторона агента" in digest
 
     spoken = daily_ritual.render_spoken(s, lang="ru")
     assert spoken.startswith("Привет. На доске 3 активные задачи.")
