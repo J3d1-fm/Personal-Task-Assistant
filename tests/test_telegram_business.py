@@ -701,3 +701,101 @@ def test_new_message_cannot_reactivate_a_legacy_or_old_connection_buffer():
     telegram_business.handle_business_update(config, state, {"business_message": _business_message(777, 2, "new")})
     assert [m["text"] for m in state["chats"]["777"]["messages"]] == ["new"]
     assert state["chats"]["777"]["failures"] == 0
+
+
+def _auto_engine(config, prompt):
+    return json.dumps(
+        {
+            "candidates": [
+                {
+                    "source_message_id": 1,
+                    "kind": "request",
+                    "title": "Скинуть договор",
+                    "state": "open",
+                    "remaining_action": "Скинуть договор",
+                    "details": "Иван ждёт договор до пятницы.",
+                    "due": None,
+                    "confidence": 0.9,
+                }
+            ]
+        },
+        ensure_ascii=False,
+    )
+
+
+def test_auto_create_makes_unassigned_task_without_button(telegram_calls, tracker_calls):
+    config = _config(business=_business_config(auto_create=True))
+    state = _fresh_state()
+    telegram_business.handle_business_update(
+        config, state, {"business_message": _business_message(777, 1, "Привет! Скинь договор до пятницы")}
+    )
+    now = state["chats"]["777"]["last_activity"]
+    counts = telegram_business.tick(config, state, now=now + 120, run_analysis=_auto_engine, run_review=_allow_review)
+    assert counts["candidates"] == 1
+    assert state["candidates"] == {}
+    assert state["chats"]["777"]["analyzed_through"] == 1
+    assert state["chats"]["777"]["intents"]["1"]["status"] == "accepted"
+    assert state["chats"]["777"]["intents"]["1"]["task_id"] == 42
+    task = dict(tracker_calls)["/api/agent/ingest/context"]["tasks"][0]
+    assert task["assignee"] == "unassigned"
+    decision = dict(tracker_calls)["/api/agent/ingestion/decisions"]
+    assert decision["decision"] == "created"
+    assert decision["decided_by"] == "adapter"
+    sent = [payload for method, payload in telegram_calls if method == "sendMessage"]
+    assert len(sent) == 1
+    assert "#42" in sent[0]["text"]
+    assert "Скинуть договор" in sent[0]["text"]
+    buttons = sent[0]["reply_markup"]["inline_keyboard"]
+    assert buttons == [[{"text": "🙈 Not a task", "callback_data": "cand:undo:42"}]]
+    assert state["auto_tasks"]["42"]["item_id"] == "telegram:business:777:1"
+
+
+def test_auto_create_tracker_failure_keeps_window(telegram_calls, tracker_calls):
+    tracker_calls.responses["/api/agent/ingest/context"] = {"created": [], "duplicates": []}
+    config = _config(business=_business_config(auto_create=True))
+    state = _fresh_state()
+    telegram_business.handle_business_update(
+        config, state, {"business_message": _business_message(777, 1, "Скинь договор")}
+    )
+    now = state["chats"]["777"]["last_activity"]
+    telegram_business.tick(config, state, now=now + 120, run_analysis=_auto_engine, run_review=_allow_review)
+    assert int(state["chats"]["777"].get("analyzed_through") or 0) == 0
+    assert not [m for m, _ in telegram_calls if m == "sendMessage"]
+
+
+def test_undo_cancels_auto_task(telegram_calls, tracker_calls):
+    tracker_calls.responses["/api/tasks/42"] = {"id": 42, "status": "cancelled"}
+    config = _config(business=_business_config(auto_create=True))
+    state = _fresh_state()
+    telegram_business.handle_business_update(
+        config, state, {"business_message": _business_message(777, 1, "Скинь договор")}
+    )
+    now = state["chats"]["777"]["last_activity"]
+    telegram_business.tick(config, state, now=now + 120, run_analysis=_auto_engine, run_review=_allow_review)
+    tracker_calls.clear()
+    callback = {
+        "id": "cb-9",
+        "from": {"id": 99},
+        "data": "cand:undo:42",
+        "message": {"message_id": 555, "chat": {"id": 99}, "text": "📥 New task #42"},
+    }
+    counts = telegram_business.handle_business_callback(config, state, callback)
+    assert counts["ignored"] == 1
+    assert tracker_calls[0] == ("/api/tasks/42", {"status": "cancelled"})
+    decision = dict(tracker_calls)["/api/agent/ingestion/decisions"]
+    assert decision["decision"] == "ignored" and decision["decided_by"] == "human"
+    assert state["auto_tasks"] == {}
+    assert state["chats"]["777"]["intents"]["1"]["status"] == "ignored"
+    # A second press is stale and touches nothing.
+    tracker_calls.clear()
+    telegram_business.handle_business_callback(config, state, callback)
+    assert tracker_calls == []
+
+
+def test_undo_from_foreign_user_is_ignored(telegram_calls, tracker_calls):
+    config = _config(business=_business_config(auto_create=True))
+    state = _fresh_state()
+    state["auto_tasks"] = {"42": {"item_id": "x", "fingerprint": "f", "chat_id": "777", "source_message_id": 1}}
+    callback = {"id": "cb", "from": {"id": 5}, "data": "cand:undo:42", "message": {"chat": {"id": 99}}}
+    telegram_business.handle_business_callback(config, state, callback)
+    assert tracker_calls == [] and "42" in state["auto_tasks"]

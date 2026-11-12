@@ -1,5 +1,22 @@
 Personal Task Assistant Changelog
 
+Version 0.22.0 - 2026-11-12
+
+Telegram tasks without the owner's button; Claude dispatches and accepts:
+- Added BUSINESS_AUTO_CREATE=1 for realtime Business analysis. After extraction
+  and the separate skeptical Claude review, the adapter creates the task at once
+  (assignee unassigned, ledger decided_by adapter) and posts a notice with one
+  button, "🙈 Not a task", which cancels the task and records an owner "ignored"
+  decision. Failed creation keeps the window for retry; a failed notice does not
+  re-create the task. Without the flag the ✅/🙈 candidate cards are unchanged.
+- Added automation/CLAUDE_DISPATCH.txt: Claude, in the Pult wake pass, routes new
+  tasks to itself, Codex or Filipp, executes its own, and has an independent
+  acceptor subagent check every waiting_review agent result against the original
+  task text: verify and close, ask Codex, or send back for rework (two rounds, then
+  Filipp). assignee=codex means "agent"; the executor is the "Исполнитель:" line.
+- No server, schema or deployment change: the hosted API stays 0.21.x-compatible.
+  Rollback: BUSINESS_AUTO_CREATE=0 (and BUSINESS_ANALYSIS_MODE=collect_only).
+
 Version 0.21.1 - 2026-10-19
 
 Repository hygiene:

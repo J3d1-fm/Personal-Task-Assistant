@@ -58,6 +58,8 @@ BUSINESS_UPDATE_TYPES = (
     "deleted_business_messages",
 )
 CANDIDATE_CALLBACK_RE = re.compile(r"^cand:(take|skip):(-?\d+):(\d+)(?::([a-f0-9]{10}))?$")
+# Auto-created task: the only button cancels it ("not a task").
+UNDO_CALLBACK_RE = re.compile(r"^cand:undo:(\d+)$")
 TOKEN_URL_RE = re.compile(r"(https://api\.telegram\.org/(?:file/)?bot)[^/\s]+")
 DUE_DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 CANDIDATE_KINDS = {"request", "self_commitment"}
@@ -112,6 +114,15 @@ MESSAGES: dict[str, dict[str, str]] = {
     "card_taken_suffix": {"ru": "✅ Задача #{task_id} создана.", "en": "✅ Task #{task_id} created."},
     "card_dup_suffix": {"ru": "♻️ Уже есть как задача #{task_id}.", "en": "♻️ Already tracked as task #{task_id}."},
     "card_skipped_suffix": {"ru": "🙈 Пропущено.", "en": "🙈 Skipped."},
+    "auto_header": {"ru": "📥 Новая задача #{task_id}", "en": "📥 New task #{task_id}"},
+    "auto_dup_header": {"ru": "♻️ Уже есть задача #{task_id}", "en": "♻️ Already tracked as task #{task_id}"},
+    "auto_footer": {
+        "ru": "Исполнителя назначит Клод. Если это не задача — нажми кнопку.",
+        "en": "Claude will assign it. If this is not a task, press the button.",
+    },
+    "btn_undo": {"ru": "🙈 Не задача", "en": "🙈 Not a task"},
+    "cb_undone": {"ru": "Отменил задачу #{task_id}.", "en": "Cancelled task #{task_id}."},
+    "card_undone_suffix": {"ru": "🙈 Не задача — отменена.", "en": "🙈 Not a task — cancelled."},
 }
 
 MEDIA_MARKERS: dict[str, dict[str, str]] = {
@@ -145,6 +156,9 @@ class BusinessConfig:
     min_confidence: float
     ignore_chat_ids: frozenset[int]
     analysis_mode: str = "realtime"
+    # BUSINESS_AUTO_CREATE=1: after both model passes the task is created at once (assignee unassigned,
+    # Claude's dispatcher routes it); the card only reports it and offers "not a task".
+    auto_create: bool = False
 
 
 def _lang() -> str:
@@ -208,6 +222,7 @@ def load_business_config() -> BusinessConfig | None:
         min_confidence=min(1.0, _float_env("BUSINESS_MIN_CONFIDENCE", 0.6, 0.0)),
         ignore_chat_ids=ignore_chat_ids,
         analysis_mode=analysis_mode,
+        auto_create=_bool_env("BUSINESS_AUTO_CREATE"),
     )
 
 
@@ -851,6 +866,14 @@ def _analyze_chat(
             "fingerprint": fingerprint,
             "business_connection_id": chat["business_connection_id"],
         }
+        if business.auto_create:
+            if _auto_create_candidate(config, state, enriched, item_id) is None:
+                complete = False
+                continue
+            suggested.append(message_id)
+            del suggested[:-SUGGESTED_KEEP]
+            counts["candidates"] += 1
+            continue
         if _send_candidate_card(config, state, enriched) is None:
             complete = False
             continue
@@ -1487,13 +1510,15 @@ def _task_description(candidate: dict[str, Any], lang: str) -> str:
     return "\n".join(line for line in lines if line is not None).strip()
 
 
-def _ingest_candidate(config: Any, candidate: dict[str, Any]) -> tuple[str, dict[str, Any] | None]:
+def _ingest_candidate(
+    config: Any, candidate: dict[str, Any], *, assignee: str = "me"
+) -> tuple[str, dict[str, Any] | None]:
     namespace = hashlib.sha256(config.source_id.encode("utf-8")).hexdigest()[:16]
     task: dict[str, Any] = {
         "title": str(candidate.get("title") or "")[:240],
         "description": _task_description(candidate, _lang()),
         "status": "backlog",
-        "assignee": "me",
+        "assignee": assignee,
         "priority": 3,
     }
     if candidate.get("due"):
@@ -1561,6 +1586,94 @@ def _ledger_record(
     )
 
 
+def _auto_create_candidate(
+    config: Any, state: dict[str, Any], candidate: dict[str, Any], item_id: str
+) -> dict[str, Any] | None:
+    """Create the task without the owner's button; None keeps the window for retry."""
+    lang = _lang()
+    try:
+        outcome, task = _ingest_candidate(config, candidate, assignee="unassigned")
+    except BusinessTrackerError as exc:
+        print(f"business auto ingest failed: {exc}", file=sys.stderr)
+        return None
+    task_id = (task or {}).get("id")
+    if outcome == "failed" or not task_id:
+        return None
+    try:
+        _ledger_record(
+            config,
+            item_id,
+            candidate["fingerprint"],
+            decision=outcome,
+            reason="Auto-created after extraction and skeptical review",
+            task_id=task_id,
+        )
+    except BusinessTrackerError as exc:
+        print(f"business ledger record failed: {exc}", file=sys.stderr)
+    _remember_intent(state, candidate, "accepted", task_id)
+    header = MESSAGES["auto_header" if outcome == "created" else "auto_dup_header"][lang].format(task_id=task_id)
+    body = build_candidate_card(candidate, lang).split("\n", 1)[1]
+    payload: dict[str, Any] = {"chat_id": config.business.notify_chat_id, "text": f"{header}\n{body}"}
+    if outcome == "created":
+        payload["text"] += "\n\n" + MESSAGES["auto_footer"][lang]
+        payload["reply_markup"] = {
+            "inline_keyboard": [[{"text": MESSAGES["btn_undo"][lang], "callback_data": f"cand:undo:{task_id}"}]]
+        }
+        state.setdefault("auto_tasks", {})[str(task_id)] = {
+            "item_id": item_id,
+            "fingerprint": candidate["fingerprint"],
+            "chat_id": str(candidate["chat_id"]),
+            "source_message_id": candidate["source_message_id"],
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+        for key in list(state["auto_tasks"])[:-200]:
+            del state["auto_tasks"][key]
+    mark_dirty(state)
+    # The task already exists: a failed notice must not re-create it, so the window still counts as done.
+    _telegram_call(config, "sendMessage", payload)
+    return task or {}
+
+
+def _handle_undo(config: Any, state: dict[str, Any], callback: dict[str, Any], task_id: str) -> dict[str, int]:
+    counts = {"created": 0, "duplicates": 0, "ignored": 0}
+    lang = _lang()
+    answer: dict[str, Any] = {"callback_query_id": callback.get("id")}
+    record = (state.get("auto_tasks") or {}).get(task_id)
+    if record is None:
+        _telegram_call(config, "answerCallbackQuery", {**answer, "text": MESSAGES["cb_stale"][lang]})
+        return counts
+    try:
+        _tracker_call(config, "PATCH", f"/api/tasks/{task_id}", {"status": "cancelled"})
+    except BusinessTrackerError as exc:
+        print(f"business undo failed: {exc}", file=sys.stderr)
+        _telegram_call(
+            config, "answerCallbackQuery", {**answer, "text": MESSAGES["cb_failed"][lang], "show_alert": True}
+        )
+        return counts
+    try:
+        _ledger_record(
+            config,
+            record["item_id"],
+            record["fingerprint"],
+            decision="ignored",
+            reason="Owner marked the auto-created task as not a task",
+            task_id=int(task_id),
+            decided_by="human",
+        )
+    except BusinessTrackerError as exc:
+        print(f"business ledger record failed: {exc}", file=sys.stderr)
+    chat = (state.get("chats") or {}).get(record["chat_id"]) or {}
+    intent = (chat.get("intents") or {}).get(str(record["source_message_id"]))
+    if intent is not None:
+        intent["status"] = "ignored"
+    state["auto_tasks"].pop(task_id, None)
+    mark_dirty(state)
+    counts["ignored"] = 1
+    _telegram_call(config, "answerCallbackQuery", {**answer, "text": MESSAGES["cb_undone"][lang].format(task_id=task_id)})
+    _append_to_card(config, callback, MESSAGES["card_undone_suffix"][lang])
+    return counts
+
+
 def handle_business_callback(config: Any, state: dict[str, Any], callback: dict[str, Any]) -> dict[str, int]:
     """The owner pressed a button on a candidate card in the notify chat."""
     counts = {"created": 0, "duplicates": 0, "ignored": 0}
@@ -1569,6 +1682,9 @@ def handle_business_callback(config: Any, state: dict[str, Any], callback: dict[
         or str(((callback.get("message") or {}).get("chat") or {}).get("id")) != config.business.notify_chat_id
     ):
         return counts
+    undo = UNDO_CALLBACK_RE.match(str(callback.get("data") or ""))
+    if undo is not None:
+        return _handle_undo(config, state, callback, undo.group(1))
     lang = _lang()
     answer: dict[str, Any] = {"callback_query_id": callback.get("id")}
     match = CANDIDATE_CALLBACK_RE.match(str(callback.get("data") or ""))

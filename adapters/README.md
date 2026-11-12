@@ -226,6 +226,11 @@ never buffered. Group chats are not part of Telegram's business updates —
 this covers private 1:1 chats only, and only messages sent after the
 connection was made.
 
+In 0.22.0, `BUSINESS_AUTO_CREATE=1` skips the ✅ step: a candidate that passed both
+model passes becomes an unassigned task immediately, and the notice carries only
+"🙈 Not a task" (cancels the task, records an owner `ignored` decision). Routing,
+execution and acceptance then follow `automation/CLAUDE_DISPATCH.txt`.
+
 In 0.18.2, recent intent summaries survive restart. Later clarification edits
 an existing pending card; accepted/ignored intents are not suggested again for
 mere acknowledgement. Buttons include a hash of the visible text, and stale
