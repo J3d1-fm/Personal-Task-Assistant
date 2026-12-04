@@ -1,5 +1,39 @@
 Personal Task Assistant Changelog
 
+Version 0.23.0 - 2026-12-04
+
+Files from business chats are saved to disk, so a "look at this file" task is
+actually doable:
+- The bug: adapters/telegram_business.py flattened a document into the marker
+  "[файл имя.pdf]" and kept nothing else. The business update is consumed once,
+  file_id was never stored and the Telegram client cache is not readable, so
+  tracker task #491 (an investor deck sent on 2026-12-04) had no file to open
+  and no way to fetch one. Only voice notes were ever downloaded, for STT.
+- _save_attachment downloads one file per business message - document, audio,
+  or the largest size of a photo - through getFile and writes it to
+  BUSINESS_ATTACHMENTS_DIR/<chat_id>/<message_id>-<name> (default
+  ~/PrivateExports/telegram-attachments, outside the repo; the repo-local name
+  telegram-attachments/ is in .gitignore). The download goes through a .part
+  file and replace(), so a torn transfer never looks complete, and an existing
+  target is not fetched twice.
+- Rails: BUSINESS_ATTACHMENT_MAX_MB (default and hard ceiling 20, the Bot API
+  getFile limit) is checked against file_size before getFile and against the
+  body after it; ATTACHMENT_EXTENSIONS is an allow list, and a rejected
+  extension never reaches the disk and never spends a getFile call. Names are
+  sanitized to letters, digits, dot, underscore and dash (Cyrillic kept) and
+  capped at 80 characters.
+- The saved path is written into the created task's description and onto the
+  candidate card, because whoever picks the task up reads only the task.
+  file_id is kept in the message buffer in every case, including a skipped or
+  failed download, so the file can still be fetched by hand later.
+- The path deliberately stays OUT of record["text"]: the analyzer quotes
+  message text verbatim and verifies those quotes against the source, and a
+  local path is neither part of the conversation nor quotable evidence.
+- Tests: tests/test_telegram_business.py covers the end-to-end path (PDF saved,
+  path in both the task description and the card), the oversized skip that
+  keeps file_id without downloading, a rejected .command extension that writes
+  nothing, the largest-photo-size pick, and the text staying path-free.
+
 Version 0.22.1 - 2026-11-12
 
 Daily ritual is digest-only; the dead in-ritual work loop is gone:

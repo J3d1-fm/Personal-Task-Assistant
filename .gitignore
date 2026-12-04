@@ -12,6 +12,7 @@ __pycache__/
 .DS_Store
 .codex/
 .adapter_state/
+telegram-attachments/
 .local_state/
 automation/logs/*
 !automation/logs/.gitkeep

@@ -15,7 +15,9 @@ into tasks:
 
 - every business message lands in a small per-chat rolling buffer (local JSON
   state next to the polling offset; voice notes are transcribed with the same
-  local no-cloud STT the command path uses);
+  local no-cloud STT the command path uses, and documents, photos and audio
+  files are downloaded once into BUSINESS_ATTACHMENTS_DIR so a task built from
+  «посмотри файл» can actually be worked — the update is consumed only once);
 - once a chat goes quiet, the buffered window is analyzed by a local headless
   Claude Code session (the same no-API-billing pattern as the work runner)
   that extracts only two kinds of candidates: direct asks addressed to the
@@ -67,6 +69,23 @@ INTENT_STATES = {"open", "fulfilled", "cancelled"}
 
 SUGGESTED_KEEP = 200
 CANDIDATE_KEEP = 100
+
+# Attachments: a task built from «посмотри файл» is unsolvable unless the file
+# itself is on disk — the business update is consumed once and the Telegram
+# client cache is not readable. Extensions are an allow list, not a filter of
+# dangerous content: nothing here is executed, but a saved name must stay
+# predictable for the agent that opens it.
+ATTACHMENT_EXTENSIONS = frozenset({
+    ".pdf", ".doc", ".docx", ".rtf", ".txt", ".md", ".csv",
+    ".xls", ".xlsx", ".numbers", ".ppt", ".pptx", ".key", ".pages",
+    ".jpg", ".jpeg", ".png", ".heic", ".webp", ".gif",
+    ".mp3", ".m4a", ".wav", ".ogg", ".oga", ".opus",
+    ".zip",
+})
+# getFile itself refuses anything over 20 MB, so a higher limit cannot work.
+ATTACHMENT_MAX_MB_CEILING = 20
+ATTACHMENT_NAME_LIMIT = 80
+UNSAFE_NAME_RE = re.compile(r"[^0-9A-Za-z._Ѐ-ӿ-]+")
 CANDIDATE_MAX_AGE_DAYS = 14
 CHAT_MAX_IDLE_DAYS = 30
 
@@ -121,6 +140,11 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "Claude will assign it. If this is not a task, press the button.",
     },
     "btn_undo": {"ru": "🙈 Не задача", "en": "🙈 Not a task"},
+    "file_saved": {"ru": "Файл:", "en": "File:"},
+    "file_unsaved": {
+        "ru": "Файл {name} не сохранён (file_id {file_id}).",
+        "en": "File {name} was not saved (file_id {file_id}).",
+    },
     "cb_undone": {"ru": "Отменил задачу #{task_id}.", "en": "Cancelled task #{task_id}."},
     "card_undone_suffix": {"ru": "🙈 Не задача — отменена.", "en": "🙈 Not a task — cancelled."},
 }
@@ -153,6 +177,8 @@ class BusinessConfig:
     model: str | None
     analyze_timeout: float
     voice_max_seconds: int
+    attachments_dir: Path
+    attachment_max_mb: int
     min_confidence: float
     ignore_chat_ids: frozenset[int]
     analysis_mode: str = "realtime"
@@ -219,6 +245,12 @@ def load_business_config() -> BusinessConfig | None:
         model=os.getenv("BUSINESS_ANALYZE_MODEL", "").strip() or None,
         analyze_timeout=_float_env("BUSINESS_ANALYZE_TIMEOUT", 240.0, 30.0),
         voice_max_seconds=_int_env("BUSINESS_VOICE_MAX_SECONDS", 300, 0),
+        attachments_dir=Path(
+            os.getenv("BUSINESS_ATTACHMENTS_DIR", "~/PrivateExports/telegram-attachments")
+        ).expanduser(),
+        attachment_max_mb=min(
+            ATTACHMENT_MAX_MB_CEILING, _int_env("BUSINESS_ATTACHMENT_MAX_MB", 20, 0)
+        ),
         min_confidence=min(1.0, _float_env("BUSINESS_MIN_CONFIDENCE", 0.6, 0.0)),
         ignore_chat_ids=ignore_chat_ids,
         analysis_mode=analysis_mode,
@@ -501,6 +533,124 @@ def _transcribe_voice(config: Any, media: dict[str, Any]) -> str | None:
         return speech_to_text.transcribe(audio, lang="ru" if _lang() == "ru" else None)
 
 
+def _attachment_source(message: dict[str, Any]) -> tuple[str, dict[str, Any], str] | None:
+    """Pick the one downloadable file of a business message: (kind, media, fallback name)."""
+    document = message.get("document")
+    if isinstance(document, dict) and document.get("file_id"):
+        return "document", document, str(document.get("file_name") or "file")
+    audio = message.get("audio")
+    if isinstance(audio, dict) and audio.get("file_id"):
+        return "audio", audio, str(audio.get("file_name") or "audio.mp3")
+    photo = message.get("photo")
+    if isinstance(photo, list) and photo:
+        sizes = [item for item in photo if isinstance(item, dict) and item.get("file_id")]
+        if sizes:
+            # Telegram sends thumbnails first; only the largest size is worth keeping.
+            largest = max(sizes, key=lambda item: int(item.get("file_size") or 0))
+            return "photo", largest, "photo.jpg"
+    return None
+
+
+def _attachment_name(raw: str, file_path: str) -> str | None:
+    """Sanitize the sender's file name; None rejects an extension outside the allow list."""
+    name = UNSAFE_NAME_RE.sub("_", Path(raw).name.strip()).strip("._") or "file"
+    suffix = Path(name).suffix.lower()
+    if not suffix:
+        suffix = Path(file_path).suffix.lower()
+        name = f"{name}{suffix}"
+    if suffix not in ATTACHMENT_EXTENSIONS:
+        return None
+    stem = name[: -len(suffix)] or "file"
+    return f"{stem[: ATTACHMENT_NAME_LIMIT - len(suffix)]}{suffix}"
+
+
+def _save_attachment(config: Any, message: dict[str, Any]) -> dict[str, Any] | None:
+    """Download a business document/photo/audio next to the conversation state.
+
+    Returns the record kept in the message buffer: the local path when the file
+    landed on disk, and always the file_id, so a skipped or failed download can
+    still be fetched by hand later.
+    """
+    picked = _attachment_source(message)
+    if picked is None:
+        return None
+    kind, media, fallback = picked
+    file_id = str(media.get("file_id") or "")
+    record: dict[str, Any] = {"kind": kind, "name": Path(fallback).name, "file_id": file_id}
+    size = int(media.get("file_size") or 0)
+    limit = config.business.attachment_max_mb * 1024 * 1024
+    if limit <= 0 or (size and size > limit):
+        record["skipped"] = "too_large"
+        return record
+    # Reject by the sender's own extension before spending a getFile call; a
+    # name without one (photos) can only be judged by the Bot API file_path.
+    if Path(fallback).suffix and _attachment_name(fallback, "") is None:
+        record["skipped"] = "extension_not_allowed"
+        return record
+    result = _telegram_call(config, "getFile", {"file_id": file_id})
+    file_path = str((result or {}).get("file_path") or "")
+    if not file_path:
+        record["skipped"] = "no_file_path"
+        return record
+    name = _attachment_name(fallback, file_path)
+    if name is None:
+        record["skipped"] = "extension_not_allowed"
+        return record
+    record["name"] = name
+    chat_id = str((message.get("chat") or {}).get("id") or "unknown")
+    message_id = int(message.get("message_id") or 0)
+    target = config.business.attachments_dir / UNSAFE_NAME_RE.sub("_", chat_id) / f"{message_id}-{name}"
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if not target.exists():
+            response = requests.get(
+                f"https://api.telegram.org/file/bot{config.telegram_bot_token}/{file_path}",
+                timeout=120,
+            )
+            if not response.ok:
+                record["skipped"] = "download_failed"
+                return record
+            if len(response.content) > limit:
+                record["skipped"] = "too_large"
+                return record
+            # Write through a temporary name so a torn download never looks complete.
+            partial = target.with_name(f"{target.name}.part")
+            partial.write_bytes(response.content)
+            partial.replace(target)
+        record["path"] = str(target)
+    except (requests.RequestException, OSError) as exc:
+        print(f"business attachment save failed: {_sanitize(exc, config)}", file=sys.stderr)
+        record["skipped"] = "download_failed"
+    return record
+
+
+def _attachment_lines(attachments: list[dict[str, Any]], lang: str) -> list[str]:
+    """Human lines naming the saved files; the path is what makes the task doable."""
+    lines = []
+    for item in attachments:
+        path = str(item.get("path") or "").strip()
+        if path:
+            lines.append(f"{MESSAGES['file_saved'][lang]} {path}")
+        else:
+            lines.append(
+                MESSAGES["file_unsaved"][lang].format(
+                    name=item.get("name") or "?", file_id=item.get("file_id") or "?"
+                )
+            )
+    return lines
+
+
+def _collect_attachments(messages: list[dict[str, Any]], allowed: set[int]) -> list[dict[str, Any]]:
+    collected = []
+    for item in messages:
+        if int(item.get("id") or 0) not in allowed:
+            continue
+        attachment = item.get("attachment")
+        if isinstance(attachment, dict):
+            collected.append(attachment)
+    return collected
+
+
 def _buffer_message(config: Any, state: dict[str, Any], message: dict[str, Any], *, edited: bool, now: float) -> None:
     chat = message.get("chat") or {}
     if chat.get("type") != "private":
@@ -528,6 +678,11 @@ def _buffer_message(config: Any, state: dict[str, Any], message: dict[str, Any],
     owner_id = int(config.business.notify_chat_id)
     outgoing = True if sender == owner_id else False if sender == chat_id else None
     record = {"id": message_id, "out": outgoing, "text": text, "buffered_at": now}
+    attachment = _save_attachment(config, message)
+    if attachment is not None:
+        # Kept out of record["text"]: the analyzer quotes text verbatim and a
+        # local path is neither part of the conversation nor quotable evidence.
+        record["attachment"] = attachment
     if message.get("forward_origin") or message.get("forward_date"):
         record["forwarded"] = True
     reply = message.get("reply_to_message") or {}
@@ -832,6 +987,7 @@ def _analyze_chat(
             updated["quote"] = _shorten(
                 "\n".join(item["text"] for item in chat["messages"] if item["id"] in evidence_ids), 1000
             )
+            updated["attachments"] = _collect_attachments(chat["messages"], set(evidence_ids))
             if _update_candidate_card(config, state, updated) is None:
                 complete = False
             else:
@@ -863,6 +1019,7 @@ def _analyze_chat(
             "chat_id": chat_key,
             "chat_title": chat.get("title") or chat_key,
             "quote": quote,
+            "attachments": _collect_attachments(pending, set(candidate["source_message_ids"])),
             "fingerprint": fingerprint,
             "business_connection_id": chat["business_connection_id"],
         }
@@ -1417,6 +1574,7 @@ def build_candidate_card(candidate: dict[str, Any], lang: str) -> str:
         lines.append(str(candidate["details"]))
     if candidate.get("due"):
         lines.append(MESSAGES["card_due"][lang].format(due=candidate["due"]))
+    lines += _attachment_lines(list(candidate.get("attachments") or []), lang)
     quote = str(candidate.get("quote") or "").strip()
     if quote:
         lines += ["", f"«{_shorten(quote, 400)}»"]
@@ -1497,15 +1655,22 @@ def _task_description(candidate: dict[str, Any], lang: str) -> str:
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
     quote = _shorten(str(candidate.get("quote") or ""), 400)
     lines = [str(candidate.get("details") or "").strip()]
+    # The saved path goes into the description itself: whoever picks the task up
+    # reads only the task, and the business update cannot be replayed.
+    attachments = _attachment_lines(list(candidate.get("attachments") or []), lang)
     if lang == "ru":
         lines += ["", f"Из личного чата с {candidate.get('chat_title') or '?'} (Telegram)."]
         if quote:
             lines.append(f"«{quote}»")
+        if attachments:
+            lines += [""] + attachments
         lines += ["", f"— {stamp} (Telegram, автоматизация чатов)"]
     else:
         lines += ["", f"From the private chat with {candidate.get('chat_title') or '?'} (Telegram)."]
         if quote:
             lines.append(f"“{quote}”")
+        if attachments:
+            lines += [""] + attachments
         lines += ["", f"— {stamp} (Telegram, chat automation)"]
     return "\n".join(line for line in lines if line is not None).strip()
 

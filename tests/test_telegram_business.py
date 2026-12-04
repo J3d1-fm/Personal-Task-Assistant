@@ -26,6 +26,8 @@ def _business_config(**overrides) -> BusinessConfig:
         "model": None,
         "analyze_timeout": 30.0,
         "voice_max_seconds": 60,
+        "attachments_dir": Path(".adapter_state/test_attachments"),
+        "attachment_max_mb": 20,
         "min_confidence": 0.6,
         "ignore_chat_ids": frozenset(),
     }
@@ -799,3 +801,135 @@ def test_undo_from_foreign_user_is_ignored(telegram_calls, tracker_calls):
     callback = {"id": "cb", "from": {"id": 5}, "data": "cand:undo:42", "message": {"chat": {"id": 99}}}
     telegram_business.handle_business_callback(config, state, callback)
     assert tracker_calls == [] and "42" in state["auto_tasks"]
+
+
+# --- attachments --------------------------------------------------------------
+
+
+def _document_message(chat_id: int, message_id: int, *, name: str, caption: str, size: int = 2048) -> dict:
+    return {
+        "business_connection_id": "conn-1",
+        "message_id": message_id,
+        "chat": {"id": chat_id, "type": "private", "first_name": "Ivan", "last_name": "Petrov"},
+        "from": {"id": chat_id},
+        "caption": caption,
+        "document": {"file_id": "AgACdoc", "file_name": name, "file_size": size},
+    }
+
+
+@pytest.fixture
+def file_downloads(monkeypatch, telegram_calls):
+    """Stub the file half of the Bot API: getFile plus the file download URL."""
+    requested: list[str] = []
+
+    class _Response:
+        ok = True
+        content = b"%PDF-1.4 fake deck\n"
+
+    def fake_get(url, **_kwargs):
+        requested.append(url)
+        return _Response()
+
+    def fake_call(config, method, payload, **kwargs):
+        telegram_calls.append((method, payload))
+        if method == "getFile":
+            return {"file_path": "documents/file_1.pdf"}
+        if method == "sendMessage":
+            return {"message_id": 555, "chat": {"id": 99}}
+        return {"value": True}
+
+    monkeypatch.setattr(telegram_business, "_telegram_call", fake_call)
+    monkeypatch.setattr(telegram_business.requests, "get", fake_get)
+    return requested
+
+
+def test_document_is_saved_and_its_path_reaches_the_task(
+    tmp_path, monkeypatch, telegram_calls, tracker_calls, file_downloads
+):
+    business = _business_config(auto_create=True, attachments_dir=tmp_path / "attachments")
+    config = _config(business=business)
+    state = _fresh_state()
+    telegram_business.handle_business_update(
+        config,
+        state,
+        {"business_message": _document_message(777, 1, name="Investor Deck v14.pdf", caption="Посмотри дек")},
+    )
+
+    record = state["chats"]["777"]["messages"][0]
+    saved = Path(record["attachment"]["path"])
+    assert saved.read_bytes().startswith(b"%PDF")
+    assert saved.parent == tmp_path / "attachments" / "777"
+    assert saved.name == "1-Investor_Deck_v14.pdf"
+    # file_id stays in the buffer so the same file can be fetched again by hand.
+    assert record["attachment"]["file_id"] == "AgACdoc"
+    assert "getFile" in [method for method, _payload in telegram_calls]
+
+    now = state["chats"]["777"]["last_activity"]
+    telegram_business.tick(config, state, now=now + 120, run_analysis=_auto_engine, run_review=_allow_review)
+    task = dict(tracker_calls)["/api/agent/ingest/context"]["tasks"][0]
+    assert str(saved) in task["description"]
+    card = [payload for method, payload in telegram_calls if method == "sendMessage"][0]
+    assert str(saved) in card["text"]
+
+
+def test_oversized_document_keeps_file_id_without_downloading(telegram_calls, file_downloads):
+    config = _config(business=_business_config(attachment_max_mb=1))
+    state = _fresh_state()
+    telegram_business.handle_business_update(
+        config,
+        state,
+        {
+            "business_message": _document_message(
+                777, 1, name="huge.pdf", caption="вот", size=5 * 1024 * 1024
+            )
+        },
+    )
+    attachment = state["chats"]["777"]["messages"][0]["attachment"]
+    assert attachment["skipped"] == "too_large"
+    assert "path" not in attachment
+    assert attachment["file_id"] == "AgACdoc"
+    assert file_downloads == []
+    assert "getFile" not in [method for method, _payload in telegram_calls]
+
+
+def test_executable_extension_is_not_written_to_disk(tmp_path, telegram_calls, file_downloads):
+    config = _config(business=_business_config(attachments_dir=tmp_path / "attachments"))
+    state = _fresh_state()
+    telegram_business.handle_business_update(
+        config,
+        state,
+        {"business_message": _document_message(777, 1, name="installer.command", caption="запусти")},
+    )
+    attachment = state["chats"]["777"]["messages"][0]["attachment"]
+    assert attachment["skipped"] == "extension_not_allowed"
+    assert not (tmp_path / "attachments").exists()
+    assert file_downloads == []
+
+
+def test_largest_photo_size_is_the_one_saved(tmp_path, telegram_calls, file_downloads):
+    config = _config(business=_business_config(attachments_dir=tmp_path / "attachments"))
+    state = _fresh_state()
+    message = _business_message(777, 1, "")
+    message.pop("text")
+    message["caption"] = "посмотри афишу"
+    message["photo"] = [
+        {"file_id": "thumb", "file_size": 900},
+        {"file_id": "full", "file_size": 90000},
+    ]
+    telegram_business.handle_business_update(config, state, {"business_message": message})
+    attachment = state["chats"]["777"]["messages"][0]["attachment"]
+    assert attachment["file_id"] == "full"
+    assert Path(attachment["path"]).name == "1-photo.jpg"
+
+
+def test_attachment_path_never_leaks_into_the_analyzed_text(tmp_path, telegram_calls, file_downloads):
+    config = _config(business=_business_config(attachments_dir=tmp_path / "attachments"))
+    state = _fresh_state()
+    telegram_business.handle_business_update(
+        config,
+        state,
+        {"business_message": _document_message(777, 1, name="deck.pdf", caption="Посмотри дек")},
+    )
+    record = state["chats"]["777"]["messages"][0]
+    assert record["text"] == "[file deck.pdf] Посмотри дек"
+    assert str(tmp_path) not in record["text"]
