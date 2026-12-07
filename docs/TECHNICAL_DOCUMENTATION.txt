@@ -16,6 +16,16 @@ Committed on codex/autonomy-0.20.0 without merge, push, tag or deploy.
 Validation: Ruff and the full pytest suite.
 Rollback: revert only the Version 0.21.1 commit. Pre-change source: 1974bc9.
 
+Audit 2026-10-05 — source 0.21.0 / 1974bc9 (no runtime changes)
+
+Workflow audit and independently validated reproductions are recorded in
+SANDBOX_FLOW_AUDIT_2026-10-05.txt. Confirmed gaps include watch checkpoint resume,
+Telegram rework routing, queue-wide blocking by a stale attempt, stale reports
+accepted after requirement changes, corrected input reuse and stale Pult review
+cards. These findings qualify the earlier isolated happy-path validation; the
+fixes are not implemented in this audit. Prioritize lifecycle repair before a
+live-queue pilot. No production queue/model/network actions were performed.
+
 Version 0.21.0 — 2026-10-05
 
 Implemented opt-in macOS command execution under sandbox-exec. Architecture,
