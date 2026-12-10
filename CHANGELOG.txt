@@ -1,5 +1,12 @@
 Personal Task Assistant Changelog
 
+Automation rules - 2026-12-10 (no app change, version stays 0.23.0)
+
+automation/CLAUDE_DISPATCH.txt, acceptance step: the separate acceptor subagent
+runs on sonnet instead of opus (the "testing agents" model since 19.11) and is
+skipped for tasks Philipp did himself and for duplicates being closed. Claude
+still never accepts its own work. Source: harness audit 2026-12-10.
+
 Version 0.23.0 - 2026-12-04
 
 Files from business chats are saved to disk, so a "look at this file" task is
